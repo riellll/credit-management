@@ -16,7 +16,9 @@ export default function Home() {
   const [pdfText, setPdfText] = useState<string>("");
   const [transactions, setTransactions] = useState<Tx[]>([]);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
 
   const onAction = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -67,6 +69,43 @@ export default function Home() {
     URL.revokeObjectURL(url);
   }
 
+  const handleSaveToDatabase = async () => {
+    if (!transactions?.length) return;
+
+    setSaving(true);
+    setError(null);
+    setSaveSuccess(null);
+
+    try {
+      const res = await fetch("/api/transactions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          transactions,
+          user_id: "test-user-001", // Dummy test user ID
+          // transaction_name is optional, will auto-generate
+        }),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        setError(data?.error || "Failed to save transaction");
+        setSaving(false);
+        return;
+      }
+
+      setSaveSuccess(`Saved successfully as "${data.transaction.transaction_name}"!`);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+
   return (
     <div className="font-sans min-h-screen p-8 sm:p-20">
       <form onSubmit={onAction} className="grid grid-cols-1 gap-3 max-w-xl">
@@ -74,10 +113,14 @@ export default function Home() {
         <div className="flex gap-2">
           <Button type="submit" disabled={loading}>{loading ? "Parsing..." : "Upload & Parse"}</Button>
           <Button type="button" onClick={downloadCSV} disabled={!transactions.length}>Download CSV</Button>
+          <Button type="button" onClick={handleSaveToDatabase} disabled={!transactions.length || saving}>
+            {saving ? "Saving..." : "Save to Database"}
+          </Button>
         </div>
       </form>
 
       {error && <div className="mt-4 text-red-600">{error}</div>}
+      {saveSuccess && <div className="mt-4 text-green-600">{saveSuccess}</div>}
 
       {transactions.length > 0 && (
         <div className="mt-6 max-w-4xl">
