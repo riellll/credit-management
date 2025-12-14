@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { signOut, useSession } from "@/lib/auth-client";
 
 type Tx = {
   date?: string | null;
@@ -13,12 +15,35 @@ type Tx = {
 };
 
 export default function Home() {
+  const router = useRouter();
+  const { data: session, isPending } = useSession();
   const [pdfText, setPdfText] = useState<string>("");
   const [transactions, setTransactions] = useState<Tx[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState<string | null>(null);
+
+  // Check if user needs onboarding
+  useEffect(() => {
+    const checkOnboarding = async () => {
+      if (session && session.user) {
+        try {
+          const res = await fetch('/api/user/status');
+          if (res.ok) {
+            const data = await res.json();
+            if (!data.isOnboarded) {
+              router.push('/onboarding');
+            }
+          }
+        } catch (error) {
+          console.error('Error checking onboarding status:', error);
+        }
+      }
+    };
+
+    checkOnboarding();
+  }, [session, router]);
 
   const onAction = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -72,6 +97,11 @@ export default function Home() {
   const handleSaveToDatabase = async () => {
     if (!transactions?.length) return;
 
+    if (!session?.user?.id) {
+      setError("You must be signed in to save transactions");
+      return;
+    }
+
     setSaving(true);
     setError(null);
     setSaveSuccess(null);
@@ -84,7 +114,7 @@ export default function Home() {
         },
         body: JSON.stringify({
           transactions,
-          user_id: "test-user-001", // Dummy test user ID
+          user_id: session.user.id,
           // transaction_name is optional, will auto-generate
         }),
       });
@@ -105,9 +135,39 @@ export default function Home() {
     }
   };
 
+  const handleSignOut = async () => {
+    await signOut();
+    setTransactions([]);
+    setPdfText("");
+    setSaveSuccess(null);
+  };
+
+
+  if (isPending) {
+    return (
+      <div className="font-sans min-h-screen p-8 sm:p-20 flex items-center justify-center">
+        <p>Loading...</p>
+      </div>
+    );
+  }
+
+  if (!session) {
+    router.push('/login');
+    return null;
+  }
 
   return (
     <div className="font-sans min-h-screen p-8 sm:p-20">
+      <div className="flex justify-between items-center mb-6 max-w-4xl">
+        <div>
+          <h1 className="text-xl font-semibold">Welcome, {session.user?.name || session.user?.email}</h1>
+          <p className="text-sm text-gray-600">{session.user?.email}</p>
+        </div>
+        <Button onClick={handleSignOut} variant="outline">
+          Sign Out
+        </Button>
+      </div>
+
       <form onSubmit={onAction} className="grid grid-cols-1 gap-3 max-w-xl">
         <Input type="file" name="file" accept="application/pdf" required />
         <div className="flex gap-2">
