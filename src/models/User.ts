@@ -4,9 +4,17 @@ export interface IUser {
   _id?: string;
   name: string;
   email: string;
-  password: string;
+  password?: string;
   phone?: string;
+  company?: string;
   status: 'active' | 'inactive';
+
+  // Onboarding fields
+  isOnboarded: boolean;
+  displayName?: string;
+  acceptedTerms: boolean;
+  acceptedTermsAt?: Date;
+
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -27,10 +35,14 @@ const UserSchema = new Schema<IUser>(
     },
     password: {
       type: String,
-      required: [true, 'Please provide a password'],
+      required: false,
       minlength: [6, 'Password must be at least 6 characters'],
     },
     phone: {
+      type: String,
+      trim: true,
+    },
+    company: {
       type: String,
       trim: true,
     },
@@ -38,6 +50,21 @@ const UserSchema = new Schema<IUser>(
       type: String,
       enum: ['active', 'inactive'],
       default: 'active',
+    },
+    isOnboarded: {
+      type: Boolean,
+      default: false,
+    },
+    displayName: {
+      type: String,
+      trim: true,
+    },
+    acceptedTerms: {
+      type: Boolean,
+      default: false,
+    },
+    acceptedTermsAt: {
+      type: Date,
     },
   },
   {
