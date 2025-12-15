@@ -1,18 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { signIn, useSession } from "@/lib/auth-client";
 
 export default function LoginPage() {
-  const router = useRouter();
-  const { data: session, isPending } = useSession();
-
-  // Redirect if already authenticated
-  if (session) {
-    router.push("/");
-    return null;
-  }
+  const { isPending } = useSession();
 
   const handleGoogleSignIn = async () => {
     await signIn.social({
