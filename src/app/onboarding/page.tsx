@@ -4,11 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useSession } from "@/lib/auth-client";
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { data: session, isPending } = useSession();
   const [displayName, setDisplayName] = useState("");
   const [company, setCompany] = useState("");
   const [phone, setPhone] = useState("");
@@ -54,33 +52,21 @@ export default function OnboardingPage() {
         return;
       }
 
-      // Redirect to main app
+      // Redirect to main app and refresh to update middleware cache
       router.push("/");
+      router.refresh();
     } catch (err) {
       setError((err as Error).message);
       setLoading(false);
     }
   };
 
-  if (isPending) {
-    return (
-      <div className="font-sans min-h-screen p-8 sm:p-20 flex items-center justify-center">
-        <p>Loading...</p>
-      </div>
-    );
-  }
-
-  if (!session) {
-    router.push("/");
-    return null;
-  }
-
   return (
     <div className="font-sans min-h-screen p-8 sm:p-20 flex items-center justify-center">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold mb-2">Welcome to Credit Management!</h1>
-          <p className="text-gray-600">Let's set up your profile to get started</p>
+          <p className="text-gray-600">Let&#39;s set up your profile to get started</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
