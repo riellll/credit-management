@@ -61,24 +61,28 @@ export async function POST(request: NextRequest) {
   }
 }
 
-export async function GET(request: NextRequest) {
+export async function GET() {
   try {
     // Connect to MongoDB
     await connectDB();
 
-    // Get user_id from query params
-    const { searchParams } = new URL(request.url);
-    const user_id = searchParams.get('user_id');
+    // Get session from Better Auth
+    const { auth } = await import('@/lib/auth');
+    const { headers } = await import('next/headers');
 
-    if (!user_id) {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session) {
       return NextResponse.json(
-        { error: 'User ID is required' },
-        { status: 400 }
+        { error: 'Unauthorized' },
+        { status: 401 }
       );
     }
 
-    // Fetch all transactions for the user
-    const transactions = await Transaction.find({ user_id }).sort({ createdAt: -1 });
+    // Fetch all transactions for the logged-in user
+    const transactions = await Transaction.find({ user_id: session.user.id }).sort({ createdAt: -1 });
 
     // Parse the stringified data back to JSON
     const parsedTransactions = transactions.map((tx) => ({
@@ -93,6 +97,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         success: true,
+        count: parsedTransactions.length,
         transactions: parsedTransactions,
       },
       { status: 200 }
