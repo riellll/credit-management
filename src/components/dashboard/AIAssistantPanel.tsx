@@ -1,0 +1,284 @@
+"use client";
+
+import { useState, useRef, useEffect } from "react";
+
+type Tx = {
+  date?: string | null;
+  post?: string | null;
+  title: string;
+  amount?: number | null;
+};
+
+interface Props {
+  transactions: Tx[];
+}
+
+type Message = {
+  role: "user" | "ai";
+  content: string;
+  options?: { icon: string; title: string; caption: string }[];
+};
+
+const QUICK_OPTIONS = [
+  { icon: "📊", title: "Spending Summary", caption: "Analyze total spend by category" },
+  { icon: "📈", title: "Income Analysis", caption: "Review income trends and sources" },
+  { icon: "⚠️", title: "Unusual Activity", caption: "Flag large or irregular transactions" },
+];
+
+const INITIAL_MESSAGES: Message[] = [
+  {
+    role: "ai",
+    content: "Hi! I'm your financial AI assistant. I can help you analyze your bank statements. What would you like to know?",
+    options: QUICK_OPTIONS,
+  },
+];
+
+function getAIResponse(input: string, transactions: Tx[]): string {
+  const lower = input.toLowerCase();
+  const totalSpend = transactions.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
+  const totalIncome = transactions.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
+  const txCount = transactions.length;
+
+  if (lower.includes("spend") || lower.includes("summary")) {
+    return `You have ${txCount} transactions. Total spend: $${totalSpend.toFixed(2)}. Total income: $${totalIncome.toFixed(2)}. Net: ${(totalIncome - totalSpend) >= 0 ? "+" : ""}$${(totalIncome - totalSpend).toFixed(2)}.`;
+  }
+  if (lower.includes("income")) {
+    const credits = transactions.filter((t) => t.amount && t.amount > 0);
+    return `Found ${credits.length} income transactions totaling $${totalIncome.toFixed(2)}.`;
+  }
+  if (lower.includes("unusual") || lower.includes("large")) {
+    const large = transactions.filter((t) => t.amount && Math.abs(t.amount) > 500);
+    if (!large.length) return "No unusually large transactions found (over $500).";
+    return `Found ${large.length} large transactions over $500:\n${large.slice(0, 3).map((t) => `• ${t.title}: $${Math.abs(t.amount!).toFixed(2)}`).join("\n")}${large.length > 3 ? `\n...and ${large.length - 3} more` : ""}`;
+  }
+  if (!txCount) {
+    return "No transaction data loaded yet. Please upload a PDF bank statement first.";
+  }
+  return `I can analyze your ${txCount} transactions. Ask me about spending, income, or unusual activity!`;
+}
+
+export default function AIAssistantPanel({ transactions }: Props) {
+  const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES);
+  const [input, setInput] = useState("");
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const sendMessage = (text: string) => {
+    if (!text.trim()) return;
+    const userMsg: Message = { role: "user", content: text };
+    const aiMsg: Message = { role: "ai", content: getAIResponse(text, transactions) };
+    setMessages((prev) => [...prev, userMsg, aiMsg]);
+    setInput("");
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage(input);
+    }
+  };
+
+  return (
+    <aside
+      className="flex flex-col h-screen shrink-0"
+      style={{
+        width: "340px",
+        borderLeft: "1px solid #E5E7EB",
+        backgroundColor: "#FFFFFF",
+        animation: "slideIn 0.4s ease-out both",
+      }}
+    >
+      <style>{`
+        @keyframes slideIn {
+          from { opacity: 0; transform: translateX(16px); }
+          to { opacity: 1; transform: translateX(0); }
+        }
+        @keyframes fadeInUp {
+          from { opacity: 0; transform: translateY(8px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+      `}</style>
+
+      {/* Header */}
+      <div
+        className="flex items-center justify-between px-5 py-4 shrink-0"
+        style={{ borderBottom: "1px solid #E5E7EB" }}
+      >
+        <div className="flex items-center gap-2">
+          <div
+            className="flex items-center justify-center"
+            style={{ width: "28px", height: "28px", borderRadius: "8px", backgroundColor: "rgba(54,183,107,0.1)" }}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#36B76B" strokeWidth="2">
+              <path d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z" />
+            </svg>
+          </div>
+          <span style={{ fontSize: "13px", fontWeight: 600, color: "#111827" }}>New conversation</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            className="flex items-center justify-center w-7 h-7 rounded-lg transition-all"
+            onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
+            onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2">
+              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+            </svg>
+          </button>
+          <button
+            className="flex items-center justify-center w-7 h-7 rounded-lg transition-all"
+            onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
+            onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      {/* Chat feed */}
+      <div className="flex-1 overflow-y-auto px-4 py-4" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+        {messages.map((msg, i) => (
+          <div
+            key={i}
+            style={{ animation: `fadeInUp 0.4s ease-out ${i * 0.05}s both` }}
+          >
+            {msg.role === "user" ? (
+              <div className="flex justify-end gap-2">
+                <div
+                  className="px-3 py-2 rounded-xl max-w-[230px]"
+                  style={{
+                    fontSize: "12px",
+                    color: "#111827",
+                    backgroundColor: "rgba(212,241,224,0.7)",
+                    lineHeight: 1.5,
+                  }}
+                >
+                  {msg.content}
+                </div>
+                <div
+                  className="flex items-center justify-center shrink-0"
+                  style={{ width: "24px", height: "24px", borderRadius: "50%", backgroundColor: "#E5E7EB", fontSize: "10px", fontWeight: 600, color: "#6B7280" }}
+                >
+                  U
+                </div>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <div
+                  className="flex items-center justify-center shrink-0"
+                  style={{ width: "24px", height: "24px", borderRadius: "50%", backgroundColor: "#36B76B", fontSize: "10px", fontWeight: 600, color: "#FFFFFF" }}
+                >
+                  AI
+                </div>
+                <div className="flex-1">
+                  <div
+                    className="px-3 py-2.5 rounded-xl"
+                    style={{
+                      fontSize: "12px",
+                      color: "#374151",
+                      border: "1px solid #E5E7EB",
+                      backgroundColor: "#FFFFFF",
+                      lineHeight: 1.6,
+                      whiteSpace: "pre-line",
+                    }}
+                  >
+                    {msg.content}
+                  </div>
+
+                  {/* Option buttons */}
+                  {msg.options && (
+                    <div className="mt-2 flex flex-col gap-1.5">
+                      {msg.options.map((opt, oi) => (
+                        <button
+                          key={oi}
+                          onClick={() => sendMessage(opt.title)}
+                          className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all"
+                          style={{
+                            border: "1px solid #E5E7EB",
+                            backgroundColor: "#FFFFFF",
+                            animation: `fadeInUp 0.4s ease-out ${0.1 + oi * 0.05}s both`,
+                          }}
+                          onMouseEnter={(e) => {
+                            const el = e.currentTarget as HTMLButtonElement;
+                            el.style.borderColor = "#36B76B";
+                            el.style.backgroundColor = "rgba(212,241,224,0.4)";
+                          }}
+                          onMouseLeave={(e) => {
+                            const el = e.currentTarget as HTMLButtonElement;
+                            el.style.borderColor = "#E5E7EB";
+                            el.style.backgroundColor = "#FFFFFF";
+                          }}
+                        >
+                          <div
+                            className="flex items-center justify-center shrink-0"
+                            style={{
+                              width: "28px", height: "28px", borderRadius: "6px",
+                              backgroundColor: "rgba(54,183,107,0.1)", fontSize: "14px",
+                            }}
+                          >
+                            {opt.icon}
+                          </div>
+                          <div>
+                            <p style={{ fontSize: "12px", fontWeight: 500, color: "#111827" }}>{opt.title}</p>
+                            <p style={{ fontSize: "10px", color: "#9CA3AF" }}>{opt.caption}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+        <div ref={bottomRef} />
+      </div>
+
+      {/* Input area */}
+      <div className="px-4 py-4 shrink-0" style={{ borderTop: "1px solid #E5E7EB" }}>
+        <div
+          className="flex items-center gap-2 px-3 py-2 rounded-xl"
+          style={{ border: "1px solid #E5E7EB", backgroundColor: "#F9FAFB" }}
+        >
+          <button className="shrink-0 text-[#9CA3AF] hover:text-[#6B7280] transition-colors">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+            </svg>
+          </button>
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Ask about your transactions..."
+            className="flex-1 bg-transparent outline-none"
+            style={{ fontSize: "12px", color: "#374151" }}
+          />
+          <button
+            onClick={() => sendMessage(input)}
+            className="flex items-center justify-center shrink-0 transition-all"
+            style={{
+              width: "28px", height: "28px", borderRadius: "50%",
+              backgroundColor: input.trim() ? "#36B76B" : "#E5E7EB",
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={input.trim() ? "#FFFFFF" : "#9CA3AF"} strokeWidth="2.5">
+              <line x1="22" y1="2" x2="11" y2="13" />
+              <polygon points="22 2 15 22 11 13 2 9 22 2" />
+            </svg>
+          </button>
+        </div>
+        <p style={{ fontSize: "10px", color: "#9CA3AF", textAlign: "center", marginTop: "8px" }}>
+          AI responses are based on your uploaded statements
+        </p>
+      </div>
+    </aside>
+  );
+}
