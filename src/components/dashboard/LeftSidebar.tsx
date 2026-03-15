@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { signOut } from "@/lib/auth-client";
 
 type NavItem = {
   id: string;
   label: string;
+  href: string;
   icon: React.ReactNode;
 };
 
@@ -13,6 +16,7 @@ const mainNav: NavItem[] = [
   {
     id: "dashboard",
     label: "Dashboard",
+    href: "/",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <rect x="3" y="3" width="7" height="7" rx="1" />
@@ -25,6 +29,7 @@ const mainNav: NavItem[] = [
   {
     id: "transactions",
     label: "Transactions",
+    href: "/transactions",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M3 7h18M3 12h18M3 17h18" />
@@ -34,6 +39,7 @@ const mainNav: NavItem[] = [
   {
     id: "analytics",
     label: "Analytics",
+    href: "/analytics",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
@@ -43,6 +49,7 @@ const mainNav: NavItem[] = [
   {
     id: "reports",
     label: "Reports",
+    href: "/reports",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -54,7 +61,13 @@ const mainNav: NavItem[] = [
   },
 ];
 
-const toolsNav: NavItem[] = [
+type ToolItem = {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+};
+
+const toolsNav: ToolItem[] = [
   {
     id: "upload",
     label: "Upload PDF",
@@ -79,45 +92,22 @@ const toolsNav: NavItem[] = [
   },
 ];
 
-const recentNav: NavItem[] = [
-  { id: "r1", label: "March 2025", icon: <svg width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="#36B76B"/></svg> },
-  { id: "r2", label: "February 2025", icon: <svg width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="#F4A13A"/></svg> },
-  { id: "r3", label: "January 2025", icon: <svg width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3" fill="#9CA3AF"/></svg> },
+const recentNav = [
+  { id: "r1", label: "March 2025", dot: "#36B76B" },
+  { id: "r2", label: "February 2025", dot: "#F4A13A" },
+  { id: "r3", label: "January 2025", dot: "#9CA3AF" },
 ];
 
 interface Props {
-  activeNav: string;
-  onNavChange: (id: string) => void;
   session: { user?: { name?: string; email?: string } };
 }
 
-export default function LeftSidebar({ activeNav, onNavChange, session }: Props) {
+export default function LeftSidebar({ session }: Props) {
+  const pathname = usePathname();
   const [darkMode, setDarkMode] = useState(false);
 
-  const NavButton = ({ item }: { item: NavItem }) => {
-    const isActive = activeNav === item.id;
-    return (
-      <button
-        onClick={() => onNavChange(item.id)}
-        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
-        style={{
-          fontSize: "13px",
-          fontWeight: isActive ? 500 : 400,
-          color: isActive ? "#36B76B" : "#6B7280",
-          backgroundColor: isActive ? "rgba(54,183,107,0.08)" : "transparent",
-        }}
-        onMouseEnter={(e) => {
-          if (!isActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6";
-        }}
-        onMouseLeave={(e) => {
-          if (!isActive) (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent";
-        }}
-      >
-        <span style={{ color: isActive ? "#36B76B" : "#9CA3AF" }}>{item.icon}</span>
-        {item.label}
-      </button>
-    );
-  };
+  const isActive = (href: string) =>
+    href === "/" ? pathname === "/" : pathname.startsWith(href);
 
   return (
     <aside
@@ -144,26 +134,85 @@ export default function LeftSidebar({ activeNav, onNavChange, session }: Props) 
       <div className="flex-1 overflow-y-auto px-3 pb-3">
         {/* Main Menu */}
         <div className="mb-4">
-          <p className="px-3 mb-1" style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", letterSpacing: "0.06em", textTransform: "uppercase" }}>
+          <p
+            className="px-3 mb-1"
+            style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", letterSpacing: "0.06em", textTransform: "uppercase" }}
+          >
             Main Menu
           </p>
-          {mainNav.map((item) => <NavButton key={item.id} item={item} />)}
+          {mainNav.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.id}
+                href={item.href}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all duration-150 group"
+                style={{
+                  fontSize: "13px",
+                  fontWeight: active ? 500 : 400,
+                  color: active ? "#36B76B" : "#6B7280",
+                  backgroundColor: active ? "rgba(54,183,107,0.08)" : "transparent",
+                  textDecoration: "none",
+                  display: "flex",
+                }}
+                onMouseEnter={(e) => {
+                  if (!active) (e.currentTarget as HTMLAnchorElement).style.backgroundColor = "#F3F4F6";
+                }}
+                onMouseLeave={(e) => {
+                  if (!active) (e.currentTarget as HTMLAnchorElement).style.backgroundColor = "transparent";
+                }}
+              >
+                <span style={{ color: active ? "#36B76B" : "#9CA3AF" }}>{item.icon}</span>
+                {item.label}
+              </Link>
+            );
+          })}
         </div>
 
         {/* Tools */}
         <div className="mb-4">
-          <p className="px-3 mb-1" style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", letterSpacing: "0.06em", textTransform: "uppercase" }}>
+          <p
+            className="px-3 mb-1"
+            style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", letterSpacing: "0.06em", textTransform: "uppercase" }}
+          >
             Tools
           </p>
-          {toolsNav.map((item) => <NavButton key={item.id} item={item} />)}
+          {toolsNav.map((item) => (
+            <button
+              key={item.id}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
+              style={{ fontSize: "13px", fontWeight: 400, color: "#6B7280", backgroundColor: "transparent" }}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
+              onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
+            >
+              <span style={{ color: "#9CA3AF" }}>{item.icon}</span>
+              {item.label}
+            </button>
+          ))}
         </div>
 
         {/* Latest Access */}
         <div>
-          <p className="px-3 mb-1" style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", letterSpacing: "0.06em", textTransform: "uppercase" }}>
+          <p
+            className="px-3 mb-1"
+            style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", letterSpacing: "0.06em", textTransform: "uppercase" }}
+          >
             Latest Access
           </p>
-          {recentNav.map((item) => <NavButton key={item.id} item={item} />)}
+          {recentNav.map((item) => (
+            <button
+              key={item.id}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
+              style={{ fontSize: "13px", color: "#6B7280", backgroundColor: "transparent" }}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
+              onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
+            >
+              <svg width="8" height="8" viewBox="0 0 8 8">
+                <circle cx="4" cy="4" r="3" fill={item.dot} />
+              </svg>
+              {item.label}
+            </button>
+          ))}
         </div>
       </div>
 
