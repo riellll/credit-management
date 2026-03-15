@@ -1,0 +1,338 @@
+"use client";
+
+import { useState, useEffect, useMemo } from "react";
+import { useSession } from "@/lib/auth-client";
+
+type Tx = {
+  date?: string | null;
+  post?: string | null;
+  title: string;
+  amount?: number | null;
+};
+
+type SavedTransaction = {
+  id: string;
+  data: Tx[];
+  transaction_name: string;
+  createdAt: string;
+};
+
+export default function ReportsPage() {
+  const { data: session } = useSession();
+  const [savedTransactions, setSavedTransactions] = useState<SavedTransaction[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!session) return;
+    (async () => {
+      try {
+        const res = await fetch("/api/transactions");
+        const data = await res.json();
+        if (res.ok && data.success) {
+          setSavedTransactions(data.transactions);
+          if (data.transactions.length > 0) setExpanded(data.transactions[0].id);
+        }
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [session]);
+
+  const allTxs = useMemo(() => savedTransactions.flatMap((s) => s.data), [savedTransactions]);
+  const grandIncome = allTxs.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
+  const grandSpend = allTxs.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
+
+  const fmt = (n: number) =>
+    n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `$${(n / 1_000).toFixed(1)}K` : `$${n.toFixed(2)}`;
+
+  const handleExportStatement = (stmt: SavedTransaction) => {
+    const header = ["date", "post", "title", "amount"];
+    const rows = stmt.data.map((t) =>
+      header.map((h) => {
+        const v = (t as Record<string, unknown>)[h];
+        return typeof v === "string" ? `"${v.replace(/"/g, '""')}"` : (v ?? "");
+      }).join(",")
+    );
+    const csv = [header.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${stmt.transaction_name.replace(/\s+/g, "_")}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportAll = () => {
+    const header = ["statement", "date", "post", "title", "amount"];
+    const rows = savedTransactions.flatMap((s) =>
+      s.data.map((t) =>
+        [
+          `"${s.transaction_name.replace(/"/g, '""')}"`,
+          t.date ?? "",
+          t.post ?? "",
+          `"${t.title.replace(/"/g, '""')}"`,
+          t.amount ?? "",
+        ].join(",")
+      )
+    );
+    const csv = [header.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "all_statements.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <>
+      <style>{`
+        @keyframes fadeInUp {
+          from { opacity: 0; transform: translateY(12px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes progressFill {
+          from { width: 0; }
+        }
+      `}</style>
+
+      <main className="flex-1 overflow-y-auto">
+        <div className="max-w-[900px] mx-auto px-6 py-6">
+
+          {/* Header */}
+          <div className="flex items-start justify-between mb-6" style={{ animation: "fadeInUp 0.5s ease-out both" }}>
+            <div>
+              <h1 style={{ fontSize: "22px", fontWeight: 700, color: "#111827", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+                Reports
+              </h1>
+              <p style={{ fontSize: "13px", color: "#6B7280", marginTop: "4px" }}>
+                {loading ? "Loading..." : `${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""} · ${allTxs.length} total transactions`}
+              </p>
+            </div>
+            {!loading && savedTransactions.length > 0 && (
+              <button
+                onClick={handleExportAll}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition-all"
+                style={{ fontSize: "12px", fontWeight: 500, color: "#FFFFFF", backgroundColor: "#36B76B", border: "none" }}
+                onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#2da55e")}
+                onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#36B76B")}
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="7 10 12 15 17 10" />
+                  <line x1="12" y1="15" x2="12" y2="3" />
+                </svg>
+                Export All
+              </button>
+            )}
+          </div>
+
+          {/* Grand summary cards */}
+          <div className="grid grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
+            {[
+              { label: "Total Income (all)", value: fmt(grandIncome), color: "#36B76B" },
+              { label: "Total Spend (all)", value: fmt(grandSpend), color: "#F4A13A" },
+              { label: "Statements Uploaded", value: savedTransactions.length.toString(), color: "#6B7280" },
+            ].map((c) => (
+              <div
+                key={c.label}
+                className="p-4 rounded-xl"
+                style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
+              >
+                <p style={{ fontSize: "11px", fontWeight: 500, color: "#6B7280", marginBottom: "6px" }}>{c.label}</p>
+                <p style={{ fontSize: "24px", fontWeight: 700, color: c.color, letterSpacing: "-0.04em", lineHeight: 1 }}>
+                  {loading ? "—" : c.value}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {/* Statement list */}
+          {loading ? (
+            <div
+              className="p-10 rounded-xl flex items-center justify-center gap-2"
+              style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB" }}
+            >
+              <div className="w-5 h-5 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
+              <span style={{ fontSize: "13px", color: "#6B7280" }}>Loading statements...</span>
+            </div>
+          ) : savedTransactions.length === 0 ? (
+            <div
+              className="p-10 rounded-xl flex flex-col items-center gap-3"
+              style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB" }}
+            >
+              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#D1D5DB" strokeWidth="1.5">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="8" y1="13" x2="16" y2="13" />
+                <line x1="8" y1="17" x2="16" y2="17" />
+              </svg>
+              <p style={{ fontSize: "13px", color: "#9CA3AF" }}>No statements yet. Upload a PDF bank statement to get started.</p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              {savedTransactions.map((stmt, idx) => {
+                const stmtIncome = stmt.data.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
+                const stmtSpend = stmt.data.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
+                const net = stmtIncome - stmtSpend;
+                const spendPct = stmtIncome > 0 ? Math.min(100, (stmtSpend / stmtIncome) * 100) : 0;
+                const isOpen = expanded === stmt.id;
+                const uploadedDate = new Date(stmt.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+
+                return (
+                  <div
+                    key={stmt.id}
+                    className="rounded-xl overflow-hidden"
+                    style={{
+                      backgroundColor: "#FFFFFF",
+                      border: `1px solid ${isOpen ? "#36B76B" : "#E5E7EB"}`,
+                      boxShadow: isOpen ? "0px 0px 0px 3px rgba(54,183,107,0.1)" : "0px 1px 2px rgba(0,0,0,0.05)",
+                      animation: `fadeInUp 0.4s ease-out ${0.05 + idx * 0.06}s both`,
+                      transition: "border-color 0.15s, box-shadow 0.15s",
+                    }}
+                  >
+                    {/* Statement header row */}
+                    <button
+                      className="w-full flex items-center justify-between px-5 py-4 text-left"
+                      onClick={() => setExpanded(isOpen ? null : stmt.id)}
+                    >
+                      <div className="flex items-center gap-3">
+                        {/* Icon */}
+                        <div
+                          className="flex items-center justify-center shrink-0"
+                          style={{ width: "36px", height: "36px", borderRadius: "10px", backgroundColor: isOpen ? "rgba(54,183,107,0.1)" : "#F3F4F6" }}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={isOpen ? "#36B76B" : "#6B7280"} strokeWidth="2">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                            <polyline points="14 2 14 8 20 8" />
+                          </svg>
+                        </div>
+                        <div>
+                          <p style={{ fontSize: "13px", fontWeight: 600, color: "#111827" }}>{stmt.transaction_name}</p>
+                          <p style={{ fontSize: "11px", color: "#9CA3AF", marginTop: "1px" }}>Uploaded {uploadedDate} · {stmt.data.length} transactions</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-6">
+                        <div className="text-right">
+                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Income</p>
+                          <p style={{ fontSize: "13px", fontWeight: 600, color: "#36B76B" }}>{fmt(stmtIncome)}</p>
+                        </div>
+                        <div className="text-right">
+                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Spend</p>
+                          <p style={{ fontSize: "13px", fontWeight: 600, color: "#F4A13A" }}>{fmt(stmtSpend)}</p>
+                        </div>
+                        <div className="text-right">
+                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Net</p>
+                          <p style={{ fontSize: "13px", fontWeight: 600, color: net >= 0 ? "#36B76B" : "#EF4444" }}>
+                            {net >= 0 ? "+" : ""}{fmt(Math.abs(net))}
+                          </p>
+                        </div>
+                        <svg
+                          width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2"
+                          style={{ transform: isOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s" }}
+                        >
+                          <polyline points="6 9 12 15 18 9" />
+                        </svg>
+                      </div>
+                    </button>
+
+                    {/* Spend bar */}
+                    <div style={{ height: "3px", backgroundColor: "#F3F4F6" }}>
+                      <div
+                        style={{
+                          height: "100%",
+                          backgroundColor: "#F4A13A",
+                          width: `${spendPct}%`,
+                          animation: "progressFill 0.8s ease-out 0.3s both",
+                          transition: "width 0.3s",
+                        }}
+                      />
+                    </div>
+
+                    {/* Expanded: transaction preview */}
+                    {isOpen && (
+                      <div style={{ borderTop: "1px solid #F0F0F0" }}>
+                        {/* Action bar */}
+                        <div
+                          className="flex items-center justify-between px-5 py-3"
+                          style={{ borderBottom: "1px solid #F9FAFB" }}
+                        >
+                          <p style={{ fontSize: "12px", fontWeight: 500, color: "#374151" }}>
+                            Showing latest {Math.min(10, stmt.data.length)} of {stmt.data.length} transactions
+                          </p>
+                          <button
+                            onClick={() => handleExportStatement(stmt)}
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all"
+                            style={{ fontSize: "11px", fontWeight: 500, color: "#36B76B", border: "1px solid rgba(54,183,107,0.3)", backgroundColor: "rgba(54,183,107,0.05)" }}
+                            onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "rgba(54,183,107,0.12)")}
+                            onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "rgba(54,183,107,0.05)")}
+                          >
+                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                              <polyline points="7 10 12 15 17 10" />
+                              <line x1="12" y1="15" x2="12" y2="3" />
+                            </svg>
+                            Export CSV
+                          </button>
+                        </div>
+
+                        {/* Mini table */}
+                        <div className="overflow-x-auto">
+                          <table className="w-full">
+                            <thead>
+                              <tr style={{ borderBottom: "1px solid #F0F0F0" }}>
+                                {["Transaction", "Date", "Amount"].map((col) => (
+                                  <th
+                                    key={col}
+                                    className="px-5 py-2.5 text-left"
+                                    style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.05em" }}
+                                  >
+                                    {col}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {stmt.data.slice(0, 10).map((tx, i) => (
+                                <tr
+                                  key={i}
+                                  style={{ borderBottom: i < Math.min(9, stmt.data.length - 1) ? "1px solid #F9FAFB" : "none" }}
+                                  onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "#F9FAFB")}
+                                  onMouseLeave={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "transparent")}
+                                >
+                                  <td className="px-5 py-2.5">
+                                    <span style={{ fontSize: "12px", fontWeight: 500, color: "#374151" }} className="truncate max-w-[220px] block">
+                                      {tx.title}
+                                    </span>
+                                  </td>
+                                  <td className="px-5 py-2.5">
+                                    <span style={{ fontSize: "11px", color: "#9CA3AF" }}>{tx.date ?? "—"}</span>
+                                  </td>
+                                  <td className="px-5 py-2.5">
+                                    <span style={{ fontSize: "12px", fontWeight: 600, color: tx.amount && tx.amount > 0 ? "#36B76B" : tx.amount && tx.amount < 0 ? "#EF4444" : "#9CA3AF" }}>
+                                      {typeof tx.amount === "number"
+                                        ? `${tx.amount > 0 ? "+" : ""}$${Math.abs(tx.amount).toFixed(2)}`
+                                        : "—"}
+                                    </span>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </main>
+    </>
+  );
+}
