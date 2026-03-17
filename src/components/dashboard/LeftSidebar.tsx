@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { signOut } from "@/lib/auth-client";
+import UploadPDFModal from "./UploadPDFModal";
 
 type NavItem = {
   id: string;
@@ -102,9 +103,40 @@ interface Props {
   session: { user?: { name?: string; email?: string } };
 }
 
+async function exportTransactionsCSV() {
+  const res = await fetch("/api/transactions");
+  const json = await res.json();
+  if (!json.success) return;
+
+  const rows: string[][] = [["Statement", "Date", "Post Date", "Title", "Amount"]];
+  for (const tx of json.transactions) {
+    const items: { date?: string | null; post?: string | null; title: string; amount?: number | null }[] =
+      Array.isArray(tx.data) ? tx.data : [];
+    for (const item of items) {
+      rows.push([
+        tx.transaction_name ?? "",
+        item.date ?? "",
+        item.post ?? "",
+        `"${(item.title ?? "").replace(/"/g, '""')}"`,
+        item.amount != null ? String(item.amount) : "",
+      ]);
+    }
+  }
+
+  const csv = rows.map((r) => r.join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `spendwise_export_${new Date().toISOString().split("T")[0]}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function LeftSidebar({ session }: Props) {
   const pathname = usePathname();
   const [darkMode, setDarkMode] = useState(false);
+  const [showUpload, setShowUpload] = useState(false);
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -180,6 +212,7 @@ export default function LeftSidebar({ session }: Props) {
           {toolsNav.map((item) => (
             <button
               key={item.id}
+              onClick={item.id === "upload" ? () => setShowUpload(true) : exportTransactionsCSV}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
               style={{ fontSize: "13px", fontWeight: 400, color: "#6B7280", backgroundColor: "transparent" }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
@@ -291,6 +324,10 @@ export default function LeftSidebar({ session }: Props) {
           Sign Out
         </button>
       </div>
+
+      {showUpload && (
+        <UploadPDFModal onClose={() => setShowUpload(false)} />
+      )}
     </aside>
   );
 }
