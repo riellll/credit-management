@@ -196,11 +196,11 @@ export default function AnalyticsPage() {
               <div className="flex items-center gap-4 mt-3">
                 <div className="flex items-center gap-1.5">
                   <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
-                  <span style={{ fontSize: "11px", color: "#6B7280" }}>Income</span>
+                  <span style={{ fontSize: "11px", color: "#6B7280" }}>Credits</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-                  <span style={{ fontSize: "11px", color: "#6B7280" }}>Spend</span>
+                  <span style={{ fontSize: "11px", color: "#6B7280" }}>Debits</span>
                 </div>
               </div>
             </div>
@@ -208,9 +208,9 @@ export default function AnalyticsPage() {
             {/* Stat cards */}
             <div className="col-span-2 grid grid-cols-2 gap-4">
               {[
-                { label: "Total Income", value: fmt(totalIncome), sub: `${allTxs.filter(t => t.amount && t.amount > 0).length} credits`, color: "#36B76B", iconBg: "rgba(54,183,107,0.1)" },
-                { label: "Total Spend", value: fmt(totalSpend), sub: `${allTxs.filter(t => t.amount && t.amount < 0).length} debits`, color: "#F4A13A", iconBg: "rgba(244,161,58,0.1)" },
-                { label: "Savings Rate", value: `${savingsRate.toFixed(1)}%`, sub: "of total income saved", color: savingsRate >= 20 ? "#36B76B" : "#F4A13A", iconBg: savingsRate >= 20 ? "rgba(54,183,107,0.1)" : "rgba(244,161,58,0.1)" },
+                { label: "Total Credits", value: fmt(totalIncome), sub: `${allTxs.filter(t => t.amount && t.amount > 0).length} credits`, color: "#36B76B", iconBg: "rgba(54,183,107,0.1)" },
+                { label: "Total Debits", value: fmt(totalSpend), sub: `${allTxs.filter(t => t.amount && t.amount < 0).length} debits`, color: "#F4A13A", iconBg: "rgba(244,161,58,0.1)" },
+                { label: "Credit Rate", value: `${savingsRate.toFixed(1)}%`, sub: "of total credits remaining", color: savingsRate >= 20 ? "#36B76B" : "#F4A13A", iconBg: savingsRate >= 20 ? "rgba(54,183,107,0.1)" : "rgba(244,161,58,0.1)" },
                 { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6", iconBg: "rgba(139,92,246,0.1)" },
               ].map((s) => (
                 <div
@@ -236,16 +236,16 @@ export default function AnalyticsPage() {
             <div className="flex items-center justify-between mb-5">
               <div>
                 <p style={{ fontSize: "14px", fontWeight: 600, color: "#111827" }}>Monthly Overview</p>
-                <p style={{ fontSize: "11px", color: "#9CA3AF", marginTop: "2px" }}>Income vs spend by month</p>
+                <p style={{ fontSize: "11px", color: "#9CA3AF", marginTop: "2px" }}>Credits vs debits by month</p>
               </div>
               <div className="flex items-center gap-4">
                 <div className="flex items-center gap-1.5">
                   <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
-                  <span style={{ fontSize: "11px", color: "#6B7280" }}>Income</span>
+                  <span style={{ fontSize: "11px", color: "#6B7280" }}>Credits</span>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-                  <span style={{ fontSize: "11px", color: "#6B7280" }}>Spend</span>
+                  <span style={{ fontSize: "11px", color: "#6B7280" }}>Debits</span>
                 </div>
               </div>
             </div>
@@ -274,7 +274,7 @@ export default function AnalyticsPage() {
                             transformOrigin: "bottom",
                             animation: `growUp 0.6s ease-out ${0.2 + i * 0.05}s both`,
                           }}
-                          title={`${month} income: ${fmt(monthlyData.income[i])}`}
+                          title={`${month} credits: ${fmt(monthlyData.income[i])}`}
                         />
                         <div
                           style={{
@@ -283,7 +283,7 @@ export default function AnalyticsPage() {
                             transformOrigin: "bottom",
                             animation: `growUp 0.6s ease-out ${0.25 + i * 0.05}s both`,
                           }}
-                          title={`${month} spend: ${fmt(monthlyData.spend[i])}`}
+                          title={`${month} debits: ${fmt(monthlyData.spend[i])}`}
                         />
                       </div>
                     );

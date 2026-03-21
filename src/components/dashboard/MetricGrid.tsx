@@ -70,8 +70,6 @@ function MetricCard({ title, value, trend, icon, iconBg, delay }: MetricCardProp
 }
 
 export default function MetricGrid({ totalSpend, totalIncome, txCount }: Props) {
-  const netFlow = totalIncome - totalSpend;
-
   const fmt = (n: number) => {
     if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
     if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
@@ -88,7 +86,7 @@ export default function MetricGrid({ totalSpend, totalIncome, txCount }: Props) 
       `}</style>
       <div className="grid grid-cols-3 gap-4 mb-5">
         <MetricCard
-          title="Total Income"
+          title="Total Credits"
           value={fmt(totalIncome)}
           trend={12}
           delay="0.05s"
@@ -101,7 +99,7 @@ export default function MetricGrid({ totalSpend, totalIncome, txCount }: Props) 
           }
         />
         <MetricCard
-          title="Total Spend"
+          title="Total Debits"
           value={fmt(totalSpend)}
           trend={-5}
           delay="0.1s"

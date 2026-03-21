@@ -133,8 +133,8 @@ export default function ReportsPage() {
           {/* Grand summary cards */}
           <div className="grid grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
             {[
-              { label: "Total Income (all)", value: fmt(grandIncome), color: "#36B76B" },
-              { label: "Total Spend (all)", value: fmt(grandSpend), color: "#F4A13A" },
+              { label: "Total Credits (all)", value: fmt(grandIncome), color: "#36B76B" },
+              { label: "Total Debits (all)", value: fmt(grandSpend), color: "#F4A13A" },
               { label: "Statements Uploaded", value: savedTransactions.length.toString(), color: "#6B7280" },
             ].map((c) => (
               <div
@@ -218,11 +218,11 @@ export default function ReportsPage() {
 
                       <div className="flex items-center gap-6">
                         <div className="text-right">
-                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Income</p>
+                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Credits</p>
                           <p style={{ fontSize: "13px", fontWeight: 600, color: "#36B76B" }}>{fmt(stmtIncome)}</p>
                         </div>
                         <div className="text-right">
-                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Spend</p>
+                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Debits</p>
                           <p style={{ fontSize: "13px", fontWeight: 600, color: "#F4A13A" }}>{fmt(stmtSpend)}</p>
                         </div>
                         <div className="text-right">

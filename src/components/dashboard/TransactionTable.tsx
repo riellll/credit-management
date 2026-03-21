@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 
 type Tx = {
   date?: string | null;
@@ -22,10 +21,6 @@ interface Props {
 }
 
 export default function TransactionTable({ savedTransactions, loading }: Props) {
-  const [expanded, setExpanded] = useState<string | null>(
-    savedTransactions[0]?.id ?? null
-  );
-
   // All flattened with source name
   type FlatTx = Tx & { source: string; sourceId: string };
   const allTxs: FlatTx[] = savedTransactions.flatMap((s) =>
@@ -35,8 +30,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
   const getConversionRate = (amount: number | null | undefined): { label: string; color: string } => {
     if (!amount) return { label: "—", color: "#9CA3AF" };
     if (amount > 0) return { label: "Credit", color: "#36B76B" };
-    if (amount < -500) return { label: "High", color: "#EF4444" };
-    return { label: "Low", color: "#F4A13A" };
+    return { label: "Debit", color: "#F4A13A" };
   };
 
   return (
@@ -142,7 +136,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
                           fontSize: "11px",
                           fontWeight: 600,
                           color: typeColor,
-                          backgroundColor: typeColor === "#36B76B" ? "#D4F1E0" : typeColor === "#EF4444" ? "#FEF2F2" : "rgba(244,161,58,0.12)",
+                          backgroundColor: typeColor === "#36B76B" ? "#D4F1E0" : "rgba(244,161,58,0.12)",
                           padding: "2px 8px",
                           borderRadius: "4px",
                         }}
