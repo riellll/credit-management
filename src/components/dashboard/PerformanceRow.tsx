@@ -140,7 +140,7 @@ export default function PerformanceRow({ totalSpend, totalIncome }: Props) {
           statusLabel="Healthy"
           statusColor="#36B76B"
           statusDot="#36B76B"
-          bar1Label="Savings Rate"
+          bar1Label="Credit Rate"
           bar1Value={Math.max(0, net)}
           bar1Max={Math.max(totalIncome, 1)}
           bar1Color="#36B76B"
@@ -156,7 +156,7 @@ export default function PerformanceRow({ totalSpend, totalIncome }: Props) {
           statusLabel="Stable"
           statusColor="#F4A13A"
           statusDot="#F4A13A"
-          bar1Label="Current Spend"
+          bar1Label="Debit Rate"
           bar1Value={totalSpend}
           bar1Max={Math.max(totalIncome, 1)}
           bar1Color="#36B76B"

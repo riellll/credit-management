@@ -98,8 +98,8 @@ export default function TransactionsPage() {
           {/* Summary cards */}
           <div className="grid grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
             {[
-              { label: "Total Income", value: fmt(totalIncome), color: "#36B76B", bg: "rgba(54,183,107,0.08)" },
-              { label: "Total Spend", value: fmt(totalSpend), color: "#F4A13A", bg: "rgba(244,161,58,0.08)" },
+              { label: "Total Credits", value: fmt(totalIncome), color: "#36B76B", bg: "rgba(54,183,107,0.08)" },
+              { label: "Total Debits", value: fmt(totalSpend), color: "#F4A13A", bg: "rgba(244,161,58,0.08)" },
               { label: "Net Flow", value: (totalIncome - totalSpend >= 0 ? "+" : "") + fmt(Math.abs(totalIncome - totalSpend)), color: totalIncome >= totalSpend ? "#36B76B" : "#EF4444", bg: totalIncome >= totalSpend ? "rgba(54,183,107,0.08)" : "rgba(239,68,68,0.08)" },
             ].map((card) => (
               <div
@@ -219,10 +219,9 @@ export default function TransactionsPage() {
                   <tbody>
                     {paginated.map((tx, i) => {
                       const isCredit = tx.amount && tx.amount > 0;
-                      const isHighSpend = tx.amount && tx.amount < -500;
-                      const typeLabel = isCredit ? "Credit" : isHighSpend ? "High" : "Low";
-                      const typeColor = isCredit ? "#36B76B" : isHighSpend ? "#EF4444" : "#F4A13A";
-                      const typeBg = isCredit ? "#D4F1E0" : isHighSpend ? "#FEF2F2" : "rgba(244,161,58,0.12)";
+                      const typeLabel = isCredit ? "Credit" : "Debit";
+                      const typeColor = isCredit ? "#36B76B" : "#F4A13A";
+                      const typeBg = isCredit ? "#D4F1E0" : "rgba(244,161,58,0.12)";
 
                       return (
                         <tr

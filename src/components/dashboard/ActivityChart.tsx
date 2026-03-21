@@ -78,11 +78,11 @@ export default function ActivityChart({ savedTransactions }: Props) {
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5">
             <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
-            <span style={{ fontSize: "11px", color: "#6B7280" }}>Income</span>
+            <span style={{ fontSize: "11px", color: "#6B7280" }}>Credits</span>
           </div>
           <div className="flex items-center gap-1.5">
             <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-            <span style={{ fontSize: "11px", color: "#6B7280" }}>Spend</span>
+            <span style={{ fontSize: "11px", color: "#6B7280" }}>Debits</span>
           </div>
         </div>
       </div>
@@ -116,7 +116,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
                       transformOrigin: "bottom",
                       animation: `growUp 0.6s ease-out ${0.3 + i * 0.1}s both`,
                     }}
-                    title={`Income: $${income[i].toFixed(0)}`}
+                    title={`Credits: $${income[i].toFixed(0)}`}
                   />
                   {/* Spend bar */}
                   <div
@@ -128,7 +128,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
                       transformOrigin: "bottom",
                       animation: `growUp 0.6s ease-out ${0.35 + i * 0.1}s both`,
                     }}
-                    title={`Spend: $${spend[i].toFixed(0)}`}
+                    title={`Debits: $${spend[i].toFixed(0)}`}
                   />
                 </div>
               );
