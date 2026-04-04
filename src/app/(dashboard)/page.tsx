@@ -39,6 +39,7 @@ export default function Home() {
         const res = await fetch("/api/transactions");
         const data = await res.json();
         if (res.ok && data.success) {
+          console.log(data);
           setSavedTransactions(data.transactions);
         }
       } catch (err) {
