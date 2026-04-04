@@ -16,6 +16,7 @@ export type StatementGroup = {
   createdAt: string;
   updatedAt: string;
   data: {
+    _id: string;
     date: string | null;
     post: string | null;
     title: string;
@@ -81,6 +82,7 @@ export async function getTransactionsByUser(userId: string): Promise<StatementGr
       });
     }
     grouped.get(sid)!.data.push({
+      _id: tx._id.toString(),
       date: tx.date.toISOString().split('T')[0],
       post: null,
       title: tx.description,
