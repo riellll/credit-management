@@ -252,19 +252,11 @@ export default function ReportsPage() {
                             {net >= 0 ? "+" : ""}{fmt(Math.abs(net))}
                           </p>
                         </div>
-                        <svg
-                          width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2"
-                          style={{ transform: isOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s" }}
-                        >
-                          <polyline points="6 9 12 15 18 9" />
-                        </svg>
-                      </div>
-                    </button>
-
-                    {/* Delete statement button */}
+                        <div className="text-right">
+                          {/* Delete statement button */}
                     <button
                       onClick={(e) => { e.stopPropagation(); setDeleteTarget(stmt); }}
-                      className="absolute top-3 right-12"
+                      className=""
                       style={{ padding: "4px", borderRadius: "6px", border: "none", backgroundColor: "transparent", cursor: "pointer", color: "#9CA3AF" }}
                       onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#EF4444"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "rgba(239,68,68,0.08)"; }}
                       onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#9CA3AF"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent"; }}
@@ -276,6 +268,15 @@ export default function ReportsPage() {
                         <path d="M10 11v6M14 11v6" />
                         <path d="M9 6V4h6v2" />
                       </svg>
+                    </button>
+                        </div>
+                        <svg
+                          width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2"
+                          style={{ transform: isOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s" }}
+                        >
+                          <polyline points="6 9 12 15 18 9" />
+                        </svg>
+                      </div>
                     </button>
 
                     {/* Spend bar */}
