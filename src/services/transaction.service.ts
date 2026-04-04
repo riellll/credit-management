@@ -16,6 +16,7 @@ export type StatementGroup = {
   createdAt: string;
   updatedAt: string;
   data: {
+    _id: string;
     date: string | null;
     post: string | null;
     title: string;
@@ -46,6 +47,18 @@ export async function createTransactions(
   return { id: statementId.toString(), transaction_name: statementName, count: docs.length };
 }
 
+export async function deleteStatement(statementId: string, userId: string): Promise<number> {
+  await connectDB();
+  const result = await Transaction.deleteMany({ statement_id: new Types.ObjectId(statementId), user_id: userId });
+  return result.deletedCount;
+}
+
+export async function deleteTransaction(transactionId: string, userId: string): Promise<boolean> {
+  await connectDB();
+  const result = await Transaction.deleteOne({ _id: new Types.ObjectId(transactionId), user_id: userId });
+  return result.deletedCount === 1;
+}
+
 export async function getTransactionsByUser(userId: string): Promise<StatementGroup[]> {
   await connectDB();
 
@@ -69,6 +82,7 @@ export async function getTransactionsByUser(userId: string): Promise<StatementGr
       });
     }
     grouped.get(sid)!.data.push({
+      _id: tx._id.toString(),
       date: tx.date.toISOString().split('T')[0],
       post: null,
       title: tx.description,

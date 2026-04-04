@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useSession } from "@/lib/auth-client";
 
 type Tx = {
+  _id: string;
   date?: string | null;
   post?: string | null;
   title: string;
@@ -28,6 +29,8 @@ export default function TransactionsPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "credit" | "debit">("all");
   const [page, setPage] = useState(1);
+  const [deleteTarget, setDeleteTarget] = useState<FlatTx | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!session) return;
@@ -66,6 +69,26 @@ export default function TransactionsPage() {
 
   const totalIncome = allTxs.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
   const totalSpend = allTxs.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
+
+  const handleDeleteTransaction = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/transactions", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "transaction", transaction_id: deleteTarget._id }),
+      });
+      if (res.ok) {
+        setSavedTransactions((prev) =>
+          prev.map((s) => ({ ...s, data: s.data.filter((t) => t._id !== deleteTarget._id) }))
+        );
+      }
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
+    }
+  };
 
   const fmt = (n: number) => {
     if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
@@ -205,7 +228,7 @@ export default function TransactionsPage() {
                 <table className="w-full">
                   <thead>
                     <tr style={{ borderBottom: "1px solid #F0F0F0" }}>
-                      {["Transaction", "Statement", "Date", "Post Date", "Type", "Amount"].map((col) => (
+                      {["Transaction", "Statement", "Date", "Post Date", "Type", "Amount", ""].map((col) => (
                         <th
                           key={col}
                           className="px-5 py-3 text-left"
@@ -268,6 +291,22 @@ export default function TransactionsPage() {
                                 ? `${tx.amount > 0 ? "+" : ""}$${Math.abs(tx.amount).toFixed(2)}`
                                 : "—"}
                             </span>
+                          </td>
+                          <td className="px-3 py-3">
+                            <button
+                              onClick={() => setDeleteTarget(tx)}
+                              style={{ padding: "4px", borderRadius: "6px", border: "none", backgroundColor: "transparent", cursor: "pointer", color: "#D1D5DB", display: "flex", alignItems: "center" }}
+                              onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#EF4444"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "rgba(239,68,68,0.08)"; }}
+                              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#D1D5DB"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent"; }}
+                              title="Delete transaction"
+                            >
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <polyline points="3 6 5 6 21 6" />
+                                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                                <path d="M10 11v6M14 11v6" />
+                                <path d="M9 6V4h6v2" />
+                              </svg>
+                            </button>
                           </td>
                         </tr>
                       );
@@ -339,6 +378,45 @@ export default function TransactionsPage() {
           )}
         </div>
       </main>
+
+      {/* Delete confirmation dialog */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center"
+          style={{ backgroundColor: "rgba(0,0,0,0.4)" }}
+          onClick={() => !deleting && setDeleteTarget(null)}
+        >
+          <div
+            className="rounded-xl p-6 flex flex-col gap-4"
+            style={{ backgroundColor: "#FFFFFF", width: "360px", boxShadow: "0px 20px 60px rgba(0,0,0,0.15)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-col gap-1">
+              <p style={{ fontSize: "15px", fontWeight: 700, color: "#111827" }}>Delete transaction?</p>
+              <p style={{ fontSize: "13px", color: "#6B7280", lineHeight: 1.5 }}>
+                <span style={{ fontWeight: 600, color: "#374151" }}>{deleteTarget.title}</span> will be permanently removed.
+              </p>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                style={{ padding: "8px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: 500, color: "#374151", border: "1px solid #E5E7EB", backgroundColor: "#FFFFFF", cursor: "pointer" }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteTransaction}
+                disabled={deleting}
+                style={{ padding: "8px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: 500, color: "#FFFFFF", border: "none", backgroundColor: deleting ? "#F87171" : "#EF4444", cursor: deleting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", gap: "6px" }}
+              >
+                {deleting && <div className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin" />}
+                {deleting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

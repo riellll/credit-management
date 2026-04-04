@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { headers } from 'next/headers';
-import { createTransactions, getTransactionsByUser } from '@/services/transaction.service';
+import { createTransactions, getTransactionsByUser, deleteStatement, deleteTransaction } from '@/services/transaction.service';
 
 export async function POST(request: NextRequest) {
   try {
@@ -29,6 +29,36 @@ export async function POST(request: NextRequest) {
     console.error('Error saving transaction:', error);
     return NextResponse.json(
       { error: 'Failed to save transaction', details: error instanceof Error ? error.message : 'Unknown error' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const body = await request.json() as { type: 'statement'; statement_id: string } | { type: 'transaction'; transaction_id: string };
+
+    if (body.type === 'statement') {
+      const deleted = await deleteStatement(body.statement_id, session.user.id);
+      return NextResponse.json({ success: true, deleted }, { status: 200 });
+    }
+
+    if (body.type === 'transaction') {
+      const deleted = await deleteTransaction(body.transaction_id, session.user.id);
+      return NextResponse.json({ success: true, deleted }, { status: 200 });
+    }
+
+    return NextResponse.json({ error: 'Invalid delete type' }, { status: 400 });
+  } catch (error) {
+    console.error('Error deleting transaction:', error);
+    return NextResponse.json(
+      { error: 'Failed to delete', details: error instanceof Error ? error.message : 'Unknown error' },
       { status: 500 }
     );
   }

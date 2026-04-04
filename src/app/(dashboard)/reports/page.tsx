@@ -22,6 +22,8 @@ export default function ReportsPage() {
   const [savedTransactions, setSavedTransactions] = useState<SavedTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SavedTransaction | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     if (!session) return;
@@ -62,6 +64,25 @@ export default function ReportsPage() {
     a.download = `${stmt.transaction_name.replace(/\s+/g, "_")}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleDeleteStatement = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      const res = await fetch("/api/transactions", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "statement", statement_id: deleteTarget.id }),
+      });
+      if (res.ok) {
+        setSavedTransactions((prev) => prev.filter((s) => s.id !== deleteTarget.id));
+        if (expanded === deleteTarget.id) setExpanded(null);
+      }
+    } finally {
+      setDeleting(false);
+      setDeleteTarget(null);
+    }
   };
 
   const handleExportAll = () => {
@@ -185,7 +206,7 @@ export default function ReportsPage() {
                 return (
                   <div
                     key={stmt.id}
-                    className="rounded-xl overflow-hidden"
+                    className="rounded-xl overflow-hidden relative"
                     style={{
                       backgroundColor: "#FFFFFF",
                       border: `1px solid ${isOpen ? "#36B76B" : "#E5E7EB"}`,
@@ -230,6 +251,24 @@ export default function ReportsPage() {
                           <p style={{ fontSize: "13px", fontWeight: 600, color: net >= 0 ? "#36B76B" : "#EF4444" }}>
                             {net >= 0 ? "+" : ""}{fmt(Math.abs(net))}
                           </p>
+                        </div>
+                        <div className="text-right">
+                          {/* Delete statement button */}
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setDeleteTarget(stmt); }}
+                      className=""
+                      style={{ padding: "4px", borderRadius: "6px", border: "none", backgroundColor: "transparent", cursor: "pointer", color: "#9CA3AF" }}
+                      onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#EF4444"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "rgba(239,68,68,0.08)"; }}
+                      onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#9CA3AF"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent"; }}
+                      title="Delete statement"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <polyline points="3 6 5 6 21 6" />
+                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                        <path d="M10 11v6M14 11v6" />
+                        <path d="M9 6V4h6v2" />
+                      </svg>
+                    </button>
                         </div>
                         <svg
                           width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2"
@@ -333,6 +372,46 @@ export default function ReportsPage() {
           )}
         </div>
       </main>
+
+      {/* Delete confirmation dialog */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center"
+          style={{ backgroundColor: "rgba(0,0,0,0.4)" }}
+          onClick={() => !deleting && setDeleteTarget(null)}
+        >
+          <div
+            className="rounded-xl p-6 flex flex-col gap-4"
+            style={{ backgroundColor: "#FFFFFF", width: "360px", boxShadow: "0px 20px 60px rgba(0,0,0,0.15)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-col gap-1">
+              <p style={{ fontSize: "15px", fontWeight: 700, color: "#111827" }}>Delete statement?</p>
+              <p style={{ fontSize: "13px", color: "#6B7280", lineHeight: 1.5 }}>
+                <span style={{ fontWeight: 600, color: "#374151" }}>{deleteTarget.transaction_name}</span> and all{" "}
+                {deleteTarget.data.length} transaction{deleteTarget.data.length !== 1 ? "s" : ""} will be permanently removed.
+              </p>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                style={{ padding: "8px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: 500, color: "#374151", border: "1px solid #E5E7EB", backgroundColor: "#FFFFFF", cursor: "pointer" }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDeleteStatement}
+                disabled={deleting}
+                style={{ padding: "8px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: 500, color: "#FFFFFF", border: "none", backgroundColor: deleting ? "#F87171" : "#EF4444", cursor: deleting ? "not-allowed" : "pointer", display: "flex", alignItems: "center", gap: "6px" }}
+              >
+                {deleting && <div className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin" />}
+                {deleting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }
