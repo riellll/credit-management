@@ -1,55 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
-import connectDB from '@/lib/mongodb';
-import Transaction from '@/models/Transaction';
+import { auth } from '@/lib/auth';
+import { headers } from 'next/headers';
+import { createTransactions, getTransactionsByUser } from '@/services/transaction.service';
 
 export async function POST(request: NextRequest) {
   try {
-    // Connect to MongoDB
-    await connectDB();
-
-    // Parse request body
     const body = await request.json();
     const { transactions, user_id, transaction_name } = body;
 
-    // Validate required fields
     if (!transactions || !Array.isArray(transactions)) {
-      return NextResponse.json(
-        { error: 'Invalid transactions data' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'Invalid transactions data' }, { status: 400 });
     }
 
     if (!user_id) {
-      return NextResponse.json(
-        { error: 'User ID is required' },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: 'User ID is required' }, { status: 400 });
     }
 
-    // Generate auto transaction name if not provided
-    const finalTransactionName =
+    const statementName =
       transaction_name || `Statement_${new Date().toISOString().split('T')[0]}`;
 
-    // Stringify the transactions array
-    const dataString = JSON.stringify(transactions);
-
-    // Create new transaction document
-    const newTransaction = await Transaction.create({
-      data: dataString,
-      user_id,
-      transaction_name: finalTransactionName,
-    });
+    const result = await createTransactions(transactions, user_id, statementName);
 
     return NextResponse.json(
-      {
-        success: true,
-        message: 'Transaction saved successfully',
-        transaction: {
-          id: newTransaction._id,
-          transaction_name: newTransaction.transaction_name,
-          createdAt: newTransaction.createdAt,
-        },
-      },
+      { success: true, message: 'Transaction saved successfully', transaction: result },
       { status: 201 }
     );
   } catch (error) {
@@ -63,43 +36,16 @@ export async function POST(request: NextRequest) {
 
 export async function GET() {
   try {
-    // Connect to MongoDB
-    await connectDB();
-
-    // Get session from Better Auth
-    const { auth } = await import('@/lib/auth');
-    const { headers } = await import('next/headers');
-
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
+    const session = await auth.api.getSession({ headers: await headers() });
 
     if (!session) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Fetch all transactions for the logged-in user
-    const transactions = await Transaction.find({ user_id: session.user.id }).sort({ createdAt: -1 });
-
-    // Parse the stringified data back to JSON
-    const parsedTransactions = transactions.map((tx) => ({
-      id: tx._id,
-      data: JSON.parse(tx.data),
-      user_id: tx.user_id,
-      transaction_name: tx.transaction_name,
-      createdAt: tx.createdAt,
-      updatedAt: tx.updatedAt,
-    }));
+    const transactions = await getTransactionsByUser(session.user.id);
 
     return NextResponse.json(
-      {
-        success: true,
-        count: parsedTransactions.length,
-        transactions: parsedTransactions,
-      },
+      { success: true, count: transactions.length, transactions },
       { status: 200 }
     );
   } catch (error) {

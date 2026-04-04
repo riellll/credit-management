@@ -1,37 +1,63 @@
-import mongoose, { Schema, Model } from 'mongoose';
+import mongoose, { Schema, Model, Types } from 'mongoose';
 
 export interface ITransaction {
-  _id?: string;
-  data: string; // Stringified JSON of transactions array
+  _id?: Types.ObjectId;
   user_id: string;
-  transaction_name?: string;
+  date: Date;
+  amount: number;
+  description: string;
+  category?: string;
+  statement_id: Types.ObjectId;
+  statement_name: string;
   createdAt?: Date;
-  updatedAt?: Date;
 }
 
 const TransactionSchema = new Schema<ITransaction>(
   {
-    data: {
-      type: String,
-      required: [true, 'Transaction data is required'],
-    },
     user_id: {
       type: String,
-      required: [true, 'User ID is required'],
-      index: true,
+      required: true,
     },
-    transaction_name: {
+    date: {
+      type: Date,
+      required: true,
+    },
+    amount: {
+      type: Number,
+      required: true,
+    },
+    description: {
       type: String,
+      required: true,
+    },
+    category: {
+      type: String,
+    },
+    statement_id: {
+      type: Schema.Types.ObjectId,
+      required: true,
+    },
+    statement_name: {
+      type: String,
+      required: true,
       trim: true,
     },
   },
   {
-    timestamps: true,
+    timestamps: { createdAt: true, updatedAt: false },
   }
 );
 
-// Prevent model recompilation in development
+TransactionSchema.index({ user_id: 1, date: -1 });
+TransactionSchema.index({ statement_id: 1 });
+TransactionSchema.index({ category: 1 });
+
+// Force model re-registration to avoid stale cache in dev
+if (mongoose.models.Transaction) {
+  delete mongoose.models.Transaction;
+}
+
 const Transaction: Model<ITransaction> =
-  mongoose.models.Transaction || mongoose.model<ITransaction>('Transaction', TransactionSchema);
+  mongoose.model<ITransaction>('Transaction', TransactionSchema);
 
 export default Transaction;

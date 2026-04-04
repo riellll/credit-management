@@ -40,11 +40,11 @@ function getAIResponse(input: string, transactions: Tx[]): string {
   const txCount = transactions.length;
 
   if (lower.includes("spend") || lower.includes("summary")) {
-    return `You have ${txCount} transactions. Total spend: $${totalSpend.toFixed(2)}. Total income: $${totalIncome.toFixed(2)}. Net: ${(totalIncome - totalSpend) >= 0 ? "+" : ""}$${(totalIncome - totalSpend).toFixed(2)}.`;
+    return `You have ${txCount} transactions. Total debits: $${totalSpend.toFixed(2)}. Total credits: $${totalIncome.toFixed(2)}. Net: ${(totalIncome - totalSpend) >= 0 ? "+" : ""}$${(totalIncome - totalSpend).toFixed(2)}.`;
   }
-  if (lower.includes("income")) {
+  if (lower.includes("income") || lower.includes("credit")) {
     const credits = transactions.filter((t) => t.amount && t.amount > 0);
-    return `Found ${credits.length} income transactions totaling $${totalIncome.toFixed(2)}.`;
+    return `Found ${credits.length} credit transactions totaling $${totalIncome.toFixed(2)}.`;
   }
   if (lower.includes("unusual") || lower.includes("large")) {
     const large = transactions.filter((t) => t.amount && Math.abs(t.amount) > 500);
