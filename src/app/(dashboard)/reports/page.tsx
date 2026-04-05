@@ -240,7 +240,7 @@ export default function ReportsPage() {
                       </div>
                     </button>
 
-                    {/* Spend bar */}
+                    {/* Spend bar example*/}
                     <div style={{ height: "3px", backgroundColor: "#F3F4F6" }}>
                       <div
                         style={{
