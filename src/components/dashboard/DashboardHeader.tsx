@@ -52,7 +52,11 @@ export default function DashboardHeader({ savedTransactions, setSavedTransaction
         const saveRes = await fetch("/api/transactions", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transactions: data.transactions, user_id: session?.user?.id }),
+          body: JSON.stringify({
+            transactions: data.transactions,
+            user_id: session?.user?.id,
+            statement_type: data.statementType ?? "debit",
+          }),
         });
         const saveData = await saveRes.json();
         if (saveRes.ok) {

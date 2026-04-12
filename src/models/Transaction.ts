@@ -7,6 +7,7 @@ export interface ITransaction {
   amount: number;
   description: string;
   category?: string;
+  type: "credit_card" | "debit";
   statement_id: Types.ObjectId;
   statement_name: string;
   createdAt?: Date;
@@ -32,6 +33,12 @@ const TransactionSchema = new Schema<ITransaction>(
     },
     category: {
       type: String,
+    },
+    type: {
+      type: String,
+      enum: ["credit_card", "debit"],
+      required: true,
+      default: "debit",
     },
     statement_id: {
       type: Schema.Types.ObjectId,

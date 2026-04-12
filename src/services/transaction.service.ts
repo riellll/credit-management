@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import connectDB from '@/lib/mongodb';
 import Transaction from '@/models/Transaction';
+import type { StatementType } from '@/services/pdf.service';
 
 export type ParsedTxInput = {
   date?: string | null;
@@ -13,6 +14,7 @@ export type StatementGroup = {
   id: string;
   transaction_name: string;
   user_id: string;
+  type: StatementType;
   createdAt: string;
   updatedAt: string;
   data: {
@@ -21,13 +23,15 @@ export type StatementGroup = {
     post: string | null;
     title: string;
     amount: number | null;
+    type: StatementType;
   }[];
 };
 
 export async function createTransactions(
   txInputs: ParsedTxInput[],
   userId: string,
-  statementName: string
+  statementName: string,
+  statementType: StatementType = "debit"
 ): Promise<{ id: string; transaction_name: string; count: number }> {
   await connectDB();
 
@@ -38,6 +42,7 @@ export async function createTransactions(
     date: tx.date ? new Date(tx.date) : new Date(),
     amount: tx.amount ?? 0,
     description: tx.title,
+    type: statementType,
     statement_id: statementId,
     statement_name: statementName,
   }));
@@ -76,6 +81,7 @@ export async function getTransactionsByUser(userId: string): Promise<StatementGr
         id: sid,
         transaction_name: tx.statement_name,
         user_id: tx.user_id,
+        type: tx.type as StatementType,
         createdAt: tx.createdAt?.toISOString() ?? '',
         updatedAt: '',
         data: [],
@@ -87,6 +93,7 @@ export async function getTransactionsByUser(userId: string): Promise<StatementGr
       post: null,
       title: tx.description,
       amount: tx.amount,
+      type: tx.type as StatementType,
     });
   }
 

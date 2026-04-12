@@ -1,10 +1,17 @@
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 
+export type StatementType = "credit_card" | "debit";
+
 export type ParsedTransaction = {
   date?: string | null;
   post?: string | null;
   title: string;
   amount?: number | null;
+};
+
+export type ParseResult = {
+  transactions: ParsedTransaction[];
+  statementType: StatementType;
 };
 
 const MONTHS: Record<string, number> = {
@@ -14,16 +21,22 @@ const MONTHS: Record<string, number> = {
 
 function normalizeAmount(raw: string): number | null {
   if (!raw) return null;
+  // Preserve leading "- " (space-separated negative used by Maya statements)
+  const isNegative = /^-\s/.test(raw);
   let t = raw.replace(/[^\d\-,.()]/g, '').trim();
   const paren = /^\((.*)\)$/.exec(t);
   if (paren) t = '-' + paren[1];
   t = t.replace(/\s+/g, '').replace(/,/g, '');
+  // Strip any stray leading dash then re-apply if negative
+  t = t.replace(/^-/, '');
+  if (isNegative) t = '-' + t;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
 }
 
 function findAmountMatches(s: string): { raw: string; index: number }[] {
-  const re = /-?\(?\d{1,3}(?:[,\d]*\d)?(?:\.\d{2})\)?/g;
+  // Match optional "- " (space-separated sign) followed by the number
+  const re = /-\s?\(?\d{1,3}(?:[,\d]*\d)?(?:\.\d{2})\)?|-?\(?\d{1,3}(?:[,\d]*\d)?(?:\.\d{2})\)?/g;
   const out: { raw: string; index: number }[] = [];
   let m;
   while ((m = re.exec(s)) !== null) {
@@ -164,9 +177,18 @@ export async function extractText(file: File): Promise<string> {
   return data?.text ?? '';
 }
 
-export function parseTransactions(text: string): ParsedTransaction[] {
+function detectStatementType(text: string): StatementType {
+  if (/credit card|maya black cc|billing date|statement of account/i.test(text)) {
+    return "credit_card";
+  }
+  return "debit";
+}
+
+export function parseTransactions(text: string): ParseResult {
   const txText = extractTransactionsText(text);
   const billingRange = extractBillingRange(text);
   const blocks = buildBlocksFromText(txText);
-  return parseBlocksToTransactions(blocks, billingRange);
+  const transactions = parseBlocksToTransactions(blocks, billingRange);
+  const statementType = detectStatementType(text);
+  return { transactions, statementType };
 }

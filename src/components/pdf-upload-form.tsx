@@ -19,6 +19,7 @@ interface PDFUploadFormProps {
 export default function PDFUploadForm({ userId }: PDFUploadFormProps) {
   const [pdfText, setPdfText] = useState<string>("");
   const [transactions, setTransactions] = useState<Tx[]>([]);
+  const [statementType, setStatementType] = useState<"credit_card" | "debit">("debit");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,11 +34,15 @@ export default function PDFUploadForm({ userId }: PDFUploadFormProps) {
 
     try {
       const formData = new FormData(e.currentTarget);
+      console.log(formData, "file") // check if file is being appended correctly;
       const res = await fetch("/api/pdf_extraction", {
         method: "POST",
         body: formData,
       });
       const data = await res.json();
+      console.log(
+        data, "response from API"
+      )
       if (!res.ok) {
         setError(data?.error || "Failed to parse");
         setLoading(false);
@@ -46,6 +51,7 @@ export default function PDFUploadForm({ userId }: PDFUploadFormProps) {
 
       if (data.text) setPdfText(data.text);
       if (Array.isArray(data.transactions)) setTransactions(data.transactions);
+      if (data.statementType) setStatementType(data.statementType);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -89,6 +95,7 @@ export default function PDFUploadForm({ userId }: PDFUploadFormProps) {
         body: JSON.stringify({
           transactions,
           user_id: userId,
+          statement_type: statementType,
         }),
       });
 

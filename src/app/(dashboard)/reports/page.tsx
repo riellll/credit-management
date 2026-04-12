@@ -301,7 +301,7 @@ export default function ReportsPage() {
                           style={{ borderBottom: "1px solid #F9FAFB" }}
                         >
                           <p style={{ fontSize: "12px", fontWeight: 500, color: "#374151" }}>
-                            Showing latest {Math.min(10, stmt.data.length)} of {stmt.data.length} transactions
+                            {stmt.data.length} transactions
                           </p>
                           <button
                             onClick={() => handleExportStatement(stmt)}
@@ -336,10 +336,10 @@ export default function ReportsPage() {
                               </tr>
                             </thead>
                             <tbody>
-                              {stmt.data.slice(0, 10).map((tx, i) => (
+                              {stmt.data.map((tx, i) => (
                                 <tr
                                   key={i}
-                                  style={{ borderBottom: i < Math.min(9, stmt.data.length - 1) ? "1px solid #F9FAFB" : "none" }}
+                                  style={{ borderBottom: i < stmt.data.length - 1 ? "1px solid #F9FAFB" : "none" }}
                                   onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "#F9FAFB")}
                                   onMouseLeave={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "transparent")}
                                 >

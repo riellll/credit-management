@@ -25,6 +25,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   const [transactions, setTransactions] = useState<ParsedTx[]>([]);
   const [errorMsg, setErrorMsg] = useState("");
   const [statementName, setStatementName] = useState("");
+  const [statementType, setStatementType] = useState<"credit_card" | "debit">("debit");
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0] ?? null;
@@ -45,6 +46,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Parse failed");
       setTransactions(json.transactions ?? []);
+      setStatementType(json.statementType ?? "debit");
       setState("parsed");
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -64,6 +66,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
           transactions,
           user_id: sessionData.user.id,
           transaction_name: statementName || undefined,
+          statement_type: statementType,
         }),
       });
       const json = await res.json();
