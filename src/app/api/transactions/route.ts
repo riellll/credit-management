@@ -6,7 +6,7 @@ import { createTransactions, getTransactionsByUser, deleteStatement, deleteTrans
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { transactions, user_id, transaction_name } = body;
+    const { transactions, user_id, transaction_name, statement_type } = body;
 
     if (!transactions || !Array.isArray(transactions)) {
       return NextResponse.json({ error: 'Invalid transactions data' }, { status: 400 });
@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
     const statementName =
       transaction_name || `Statement_${new Date().toISOString().split('T')[0]}`;
 
-    const result = await createTransactions(transactions, user_id, statementName);
+    const result = await createTransactions(transactions, user_id, statementName, statement_type ?? "debit");
 
     return NextResponse.json(
       { success: true, message: 'Transaction saved successfully', transaction: result },
