@@ -1,0 +1,139 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Commands
+
+```bash
+npm run dev      # Start dev server with Turbopack (http://localhost:3000)
+npm run build    # Production build with Turbopack
+npm start        # Start production server
+npm run lint     # Run ESLint
+```
+
+No test runner is configured in this project.
+
+## Environment Setup
+
+Copy `.env.local` and populate these required variables:
+
+```
+NEXT_PUBLIC_BASE_URL=http://localhost:3000
+MONGODB_URI=                # MongoDB Atlas connection string
+GOOGLE_CLIENT_ID=           # Google OAuth client ID
+GOOGLE_CLIENT_SECRET=       # Google OAuth client secret
+BETTER_AUTH_SECRET=         # Random secret for session signing
+BETTER_AUTH_URL=http://localhost:3000
+RESEND_API_KEY=             # Resend API key for emails
+```
+
+## Architecture
+
+**Spendwise** is a Next.js 15 App Router application for parsing PDF bank statements and visualizing transactions. It uses React 19, TypeScript, MongoDB/Mongoose, Better Auth (Google OAuth only), and Tailwind CSS v4.
+
+### Authentication Flow
+
+Better Auth handles Google OAuth end-to-end. The session is stored in MongoDB's `session` collection. [src/middleware.ts](src/middleware.ts) intercepts all routes:
+- Unauthenticated → redirect to `/login`
+- Authenticated but `isOnboarded: false` → redirect to `/onboarding`
+- Authenticated + onboarded → allow through
+
+The auth server is configured in [src/lib/auth.ts](src/lib/auth.ts), and the client helper in [src/lib/auth-client.ts](src/lib/auth-client.ts). The route handler at `src/app/api/auth/[...all]/route.ts` proxies all OAuth callbacks.
+
+### Database Models
+
+There are two user-related model families:
+- **Better Auth models** (`BetterAuthUser`, `BetterAuthAccount`, `BetterAuthSession`, `BetterAuthVerification`) — managed by the auth library, map to `user`, `account`, `session`, `verification` collections
+- **Custom `User` model** — extends the `user` collection schema with onboarding fields (`isOnboarded`, `displayName`, `company`, `phone`, `acceptedTerms`)
+
+When querying users outside the auth library, use `BetterAuthUser` (which wraps the same `user` collection) to access onboarding fields.
+
+`Transaction` stores parsed statements as stringified JSON linked to a user via `user_id`. Parsed back in GET `/api/transactions`.
+
+### PDF Parsing
+
+`POST /api/pdf_extraction` accepts a multipart form upload, extracts text via `pdf-parse`, and runs regex patterns to identify transaction rows (date, amount, description). Results are returned as JSON and saved via `POST /api/transactions`.
+
+### Dashboard UI & Routing
+
+All authenticated pages live under the `(dashboard)` route group:
+
+| Route | Page |
+|-------|------|
+| `/` | Dashboard — MetricGrid, ActivityChart, PerformanceRow, TransactionTable |
+| `/transactions` | Full transaction list with search, filter, pagination |
+| `/analytics` | Spending ring chart, monthly bar chart, category breakdown |
+| `/reports` | Per-statement accordion with CSV export |
+
+[src/app/(dashboard)/layout.tsx](src/app/(dashboard)/layout.tsx) handles session loading, unauthenticated redirect, and renders `LeftSidebar` for all four pages.
+
+`LeftSidebar` uses `usePathname()` + Next.js `<Link>` for URL-driven active states. The **Tools** section opens `UploadPDFModal` (Upload PDF) or triggers a client-side CSV export (Export Data). The **Latest Access** section is fetched live from `/api/transactions` and shows the 3 most recently uploaded statements.
+
+Transaction data is fetched client-side from `/api/transactions` on each page that needs it.
+
+### Path Aliases
+
+`@/*` resolves to `./src/*` — use this consistently for imports.
+
+### UI Components
+
+Shadcn/ui ("new-york" style) is configured via [components.json](components.json). Add new components with `npx shadcn@latest add <component>`. Lucide React is used for icons.
+
+Design tokens used throughout: `#36B76B` (green/primary), `#F4A13A` (amber), `#EF4444` (red), `#111827` (text), `#6B7280` (muted), `#9CA3AF` (placeholder), `#F9FAFB` (background), `#E5E7EB` (border).
+
+---
+
+## Refactor Plan — Week 1 (Critical)
+
+Goal: Refactor backend foundation for scalability, maintainability, and data integrity.
+
+### Task 1 — Transaction Schema Refactor (Highest Priority)
+
+**Problem:** Transactions stored as stringified JSON — prevents efficient querying and scaling.
+
+**New `Transaction` schema** (`src/models/Transaction.ts`):
+- `user_id`: ObjectId (required, indexed)
+- `date`: Date (required)
+- `amount`: number (required)
+- `description`: string (required)
+- `category`: string (optional)
+- `statement_id`: ObjectId (optional) — groups transactions from the same upload
+- `statement_name`: string (optional)
+- `createdAt`: Date (auto)
+
+**Indexes:** `{ user_id, date }` compound, `{ category }` optional.
+
+**API changes:**
+- `POST /api/transactions` → `insertMany` individual documents
+- `GET /api/transactions` → returns grouped-by-statement shape (frontend compatible)
+
+Backward compatibility NOT required — data reset is acceptable.
+
+---
+
+### Task 2 — Service Layer
+
+**New folder:** `src/services/`
+
+| File | Responsibilities |
+|------|-----------------|
+| `transaction.service.ts` | `createTransactions(data)`, `getTransactionsByUser(userId)` |
+| `pdf.service.ts` | `extractText(file)`, `parseTransactions(text)` |
+
+Route handlers are thin controllers: parse request → call service → return response.
+
+---
+
+### Task 3 — API Cleanup
+
+| Old route | New route |
+|-----------|-----------|
+| `POST /api/pdf_extraction` | `POST /api/upload` |
+| `POST /api/transactions` | unchanged |
+| `GET /api/transactions` | unchanged |
+
+- `/api/upload` → calls `pdf.service` → returns parsed data
+- `/api/transactions POST` → calls `transaction.service` → saves data
+- `/api/transactions GET` → returns user transactions grouped by statement
+
+**Constraints:** TypeScript strict (no `any`), async/await, no new frameworks.
