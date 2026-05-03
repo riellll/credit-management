@@ -45,6 +45,14 @@
 
 :root {
   --radius: 0.625rem;
+  --surface: #FFFFFF;
+  --surface-subtle: #F9FAFB;
+  --surface-hover: #F3F4F6;
+  --text-primary: #111827;
+  --text-medium: #374151;
+  --text-secondary: #6B7280;
+  --text-tertiary: #9CA3AF;
+  --border-base: #E5E7EB;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -79,6 +87,14 @@
 }
 
 .dark {
+  --surface: #1E293B;
+  --surface-subtle: #0F172A;
+  --surface-hover: #334155;
+  --text-primary: #F1F5F9;
+  --text-medium: #CBD5E1;
+  --text-secondary: #94A3B8;
+  --text-tertiary: #64748B;
+  --border-base: #334155;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
