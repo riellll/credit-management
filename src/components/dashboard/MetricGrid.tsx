@@ -21,14 +21,14 @@ function MetricCard({ title, value, trend, icon, iconBg, delay }: MetricCardProp
     <div
       className="p-5 rounded-xl"
       style={{
-        backgroundColor: "#FFFFFF",
-        border: "1px solid #E5E7EB",
+        backgroundColor: "var(--surface)",
+        border: "1px solid var(--border-base)",
         boxShadow: "0px 1px 2px rgba(0,0,0,0.05)",
         animation: `fadeInUp 0.5s ease-out ${delay} both`,
       }}
     >
       <div className="flex items-start justify-between mb-3">
-        <p style={{ fontSize: "12px", fontWeight: 500, color: "#6B7280" }}>{title}</p>
+        <p style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-secondary)" }}>{title}</p>
         <div
           className="flex items-center justify-center"
           style={{ width: "32px", height: "32px", borderRadius: "8px", backgroundColor: iconBg }}
@@ -36,7 +36,7 @@ function MetricCard({ title, value, trend, icon, iconBg, delay }: MetricCardProp
           {icon}
         </div>
       </div>
-      <p style={{ fontSize: "28px", fontWeight: 700, color: "#111827", letterSpacing: "-0.05em", lineHeight: 1 }}>
+      <p style={{ fontSize: "28px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.05em", lineHeight: 1 }}>
         {value}
       </p>
       <div className="mt-2 flex items-center gap-1">
@@ -63,7 +63,7 @@ function MetricCard({ title, value, trend, icon, iconBg, delay }: MetricCardProp
           )}
           {Math.abs(trend)}%
         </span>
-        <span style={{ fontSize: "11px", color: "#9CA3AF" }}>vs last period</span>
+        <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>vs last period</span>
       </div>
     </div>
   );

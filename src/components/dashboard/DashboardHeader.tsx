@@ -107,10 +107,10 @@ export default function DashboardHeader({ savedTransactions, setSavedTransaction
       `}</style>
       <div className="flex items-start justify-between">
         <div>
-          <h1 style={{ fontSize: "22px", fontWeight: 700, color: "#111827", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+          <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
             Bank Statement Dashboard
           </h1>
-          <p style={{ fontSize: "13px", color: "#6B7280", marginTop: "4px" }}>
+          <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
             {savedTransactions.length > 0
               ? `${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""} · ${savedTransactions.flatMap(s => s.data).length} total transactions`
               : "Upload a PDF bank statement to get started"}
@@ -123,9 +123,9 @@ export default function DashboardHeader({ savedTransactions, setSavedTransaction
           {/* Date range selector */}
           <button
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition-all"
-            style={{ fontSize: "12px", fontWeight: 500, color: "#374151", border: "1px solid #E5E7EB", backgroundColor: "#FFFFFF" }}
-            onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
-            onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#FFFFFF")}
+            style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
+            onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
+            onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface)")}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
@@ -142,9 +142,9 @@ export default function DashboardHeader({ savedTransactions, setSavedTransaction
           {/* Upload PDF button */}
           <label
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg cursor-pointer transition-all"
-            style={{ fontSize: "12px", fontWeight: 500, color: "#374151", border: "1px solid #E5E7EB", backgroundColor: "#FFFFFF" }}
-            onMouseEnter={(e) => ((e.currentTarget as HTMLLabelElement).style.backgroundColor = "#F3F4F6")}
-            onMouseLeave={(e) => ((e.currentTarget as HTMLLabelElement).style.backgroundColor = "#FFFFFF")}
+            style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
+            onMouseEnter={(e) => ((e.currentTarget as HTMLLabelElement).style.backgroundColor = "var(--surface-hover)")}
+            onMouseLeave={(e) => ((e.currentTarget as HTMLLabelElement).style.backgroundColor = "var(--surface)")}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
