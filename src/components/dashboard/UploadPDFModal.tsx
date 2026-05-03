@@ -94,7 +94,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
         style={{
           width: "560px",
           maxHeight: "80vh",
-          backgroundColor: "#FFFFFF",
+          backgroundColor: "var(--surface)",
           borderRadius: "16px",
           boxShadow: "0 24px 64px rgba(0,0,0,0.18)",
           overflow: "hidden",
@@ -103,7 +103,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
         {/* Header */}
         <div
           className="flex items-center justify-between px-6 py-5 shrink-0"
-          style={{ borderBottom: "1px solid #E5E7EB" }}
+          style={{ borderBottom: "1px solid var(--border-base)" }}
         >
           <div className="flex items-center gap-3">
             <div
@@ -117,13 +117,13 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
               </svg>
             </div>
             <div>
-              <p style={{ fontSize: "15px", fontWeight: 600, color: "#111827" }}>Upload Bank Statement</p>
-              <p style={{ fontSize: "12px", color: "#9CA3AF" }}>PDF format — transactions will be parsed automatically</p>
+              <p style={{ fontSize: "15px", fontWeight: 600, color: "var(--text-primary)" }}>Upload Bank Statement</p>
+              <p style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>PDF format — transactions will be parsed automatically</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            style={{ color: "#9CA3AF", background: "none", border: "none", cursor: "pointer", padding: "4px" }}
+            style={{ color: "var(--text-tertiary)", background: "none", border: "none", cursor: "pointer", padding: "4px" }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -138,10 +138,10 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             onClick={() => fileRef.current?.click()}
             className="flex flex-col items-center justify-center cursor-pointer transition-all"
             style={{
-              border: `2px dashed ${file ? "#36B76B" : "#E5E7EB"}`,
+              border: `2px dashed ${file ? "#36B76B" : "var(--border-base)"}`,
               borderRadius: "12px",
               padding: "32px 16px",
-              backgroundColor: file ? "rgba(54,183,107,0.04)" : "#F9FAFB",
+              backgroundColor: file ? "rgba(54,183,107,0.04)" : "var(--surface-subtle)",
               marginBottom: "20px",
             }}
           >
@@ -153,8 +153,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
               <p style={{ fontSize: "14px", fontWeight: 500, color: "#36B76B" }}>{file.name}</p>
             ) : (
               <>
-                <p style={{ fontSize: "14px", fontWeight: 500, color: "#374151" }}>Click to select a PDF</p>
-                <p style={{ fontSize: "12px", color: "#9CA3AF", marginTop: "4px" }}>Bank statement in PDF format</p>
+                <p style={{ fontSize: "14px", fontWeight: 500, color: "var(--text-medium)" }}>Click to select a PDF</p>
+                <p style={{ fontSize: "12px", color: "var(--text-tertiary)", marginTop: "4px" }}>Bank statement in PDF format</p>
               </>
             )}
             <input ref={fileRef} type="file" accept=".pdf" className="hidden" onChange={handleFileChange} />
@@ -163,7 +163,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
           {/* Statement name (shown after parse) */}
           {state === "parsed" && (
             <div style={{ marginBottom: "16px" }}>
-              <label style={{ fontSize: "12px", fontWeight: 500, color: "#374151", display: "block", marginBottom: "6px" }}>
+              <label style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)", display: "block", marginBottom: "6px" }}>
                 Statement Name
               </label>
               <input
@@ -173,10 +173,11 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                   width: "100%",
                   padding: "8px 12px",
                   fontSize: "13px",
-                  border: "1px solid #E5E7EB",
+                  border: "1px solid var(--border-base)",
                   borderRadius: "8px",
                   outline: "none",
-                  color: "#111827",
+                  color: "var(--text-primary)",
+                  backgroundColor: "var(--surface)",
                 }}
               />
             </div>
@@ -185,12 +186,12 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
           {/* Parsed transactions preview */}
           {transactions.length > 0 && (
             <div>
-              <p style={{ fontSize: "12px", fontWeight: 600, color: "#6B7280", marginBottom: "8px" }}>
+              <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "8px" }}>
                 {transactions.length} transaction{transactions.length !== 1 ? "s" : ""} found
               </p>
               <div
                 style={{
-                  border: "1px solid #E5E7EB",
+                  border: "1px solid var(--border-base)",
                   borderRadius: "10px",
                   overflow: "hidden",
                   maxHeight: "240px",
@@ -202,13 +203,13 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                     key={i}
                     className="flex items-center justify-between px-4 py-2.5"
                     style={{
-                      borderBottom: i < transactions.length - 1 ? "1px solid #F3F4F6" : "none",
+                      borderBottom: i < transactions.length - 1 ? "1px solid var(--border-base)" : "none",
                       fontSize: "13px",
                     }}
                   >
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <p className="truncate" style={{ color: "#111827", fontWeight: 500 }}>{tx.title}</p>
-                      <p style={{ color: "#9CA3AF", fontSize: "11px" }}>{tx.date ?? "—"}</p>
+                      <p className="truncate" style={{ color: "var(--text-primary)", fontWeight: 500 }}>{tx.title}</p>
+                      <p style={{ color: "var(--text-tertiary)", fontSize: "11px" }}>{tx.date ?? "—"}</p>
                     </div>
                     <span
                       style={{
@@ -248,7 +249,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
         {/* Footer */}
         <div
           className="flex items-center justify-end gap-3 px-6 py-4 shrink-0"
-          style={{ borderTop: "1px solid #E5E7EB" }}
+          style={{ borderTop: "1px solid var(--border-base)" }}
         >
           <button
             onClick={onClose}
@@ -256,9 +257,9 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
               padding: "8px 18px",
               fontSize: "13px",
               fontWeight: 500,
-              color: "#6B7280",
+              color: "var(--text-secondary)",
               background: "none",
-              border: "1px solid #E5E7EB",
+              border: "1px solid var(--border-base)",
               borderRadius: "8px",
               cursor: "pointer",
             }}
