@@ -199,7 +199,7 @@ export default function AIAssistantPanel({ transactions }: Props) {
                         <button
                           key={oi}
                           onClick={() => sendMessage(opt.title)}
-                          className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all"
+                          className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-left"
                           style={{
                             border: "1px solid var(--border-base)",
                             backgroundColor: "var(--surface)",

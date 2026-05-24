@@ -203,8 +203,8 @@ export default function TransactionsPage() {
           <div
             className="rounded-xl overflow-hidden mb-5"
             style={{
-              backgroundColor: "#FFFFFF",
-              border: "1px solid #E5E7EB",
+              backgroundColor: "var(--surface)",
+              border: "1px solid var(--border-base)",
               boxShadow: "0px 1px 2px rgba(0,0,0,0.05)",
               animation: "fadeInUp 0.5s ease-out 0.15s both",
             }}

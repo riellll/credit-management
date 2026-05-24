@@ -122,7 +122,7 @@ export default function DashboardHeader({ savedTransactions, setSavedTransaction
         <div className="flex items-center gap-2">
           {/* Date range selector */}
           <button
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition-all"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg"
             style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
             onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
             onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface)")}
@@ -141,7 +141,7 @@ export default function DashboardHeader({ savedTransactions, setSavedTransaction
 
           {/* Upload PDF button */}
           <label
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg cursor-pointer transition-all"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg cursor-pointer"
             style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
             onMouseEnter={(e) => ((e.currentTarget as HTMLLabelElement).style.backgroundColor = "var(--surface-hover)")}
             onMouseLeave={(e) => ((e.currentTarget as HTMLLabelElement).style.backgroundColor = "var(--surface)")}

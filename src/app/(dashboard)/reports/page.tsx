@@ -216,9 +216,12 @@ export default function ReportsPage() {
                     }}
                   >
                     {/* Statement header row */}
-                    <button
-                      className="w-full flex items-center justify-between px-5 py-4 text-left"
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className="w-full flex items-center justify-between px-5 py-4 text-left cursor-pointer"
                       onClick={() => setExpanded(isOpen ? null : stmt.id)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setExpanded(isOpen ? null : stmt.id); }}
                     >
                       <div className="flex items-center gap-3">
                         {/* Icon */}
@@ -277,7 +280,7 @@ export default function ReportsPage() {
                           <polyline points="6 9 12 15 18 9" />
                         </svg>
                       </div>
-                    </button>
+                    </div>
 
                     {/* Spend bar */}
                     <div style={{ height: "3px", backgroundColor: "var(--surface-hover)" }}>
