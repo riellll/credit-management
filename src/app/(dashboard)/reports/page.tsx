@@ -126,10 +126,10 @@ export default function ReportsPage() {
           {/* Header */}
           <div className="flex items-start justify-between mb-6" style={{ animation: "fadeInUp 0.5s ease-out both" }}>
             <div>
-              <h1 style={{ fontSize: "22px", fontWeight: 700, color: "#111827", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+              <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
                 Reports
               </h1>
-              <p style={{ fontSize: "13px", color: "#6B7280", marginTop: "4px" }}>
+              <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
                 {loading ? "Loading..." : `${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""} · ${allTxs.length} total transactions`}
               </p>
             </div>
@@ -161,9 +161,9 @@ export default function ReportsPage() {
               <div
                 key={c.label}
                 className="p-4 rounded-xl"
-                style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
+                style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
               >
-                <p style={{ fontSize: "11px", fontWeight: 500, color: "#6B7280", marginBottom: "6px" }}>{c.label}</p>
+                <p style={{ fontSize: "11px", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "6px" }}>{c.label}</p>
                 <p style={{ fontSize: "24px", fontWeight: 700, color: c.color, letterSpacing: "-0.04em", lineHeight: 1 }}>
                   {loading ? "—" : c.value}
                 </p>
@@ -175,15 +175,15 @@ export default function ReportsPage() {
           {loading ? (
             <div
               className="p-10 rounded-xl flex items-center justify-center gap-2"
-              style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB" }}
+              style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)" }}
             >
               <div className="w-5 h-5 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
-              <span style={{ fontSize: "13px", color: "#6B7280" }}>Loading statements...</span>
+              <span style={{ fontSize: "13px", color: "var(--text-secondary)" }}>Loading statements...</span>
             </div>
           ) : savedTransactions.length === 0 ? (
             <div
               className="p-10 rounded-xl flex flex-col items-center gap-3"
-              style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB" }}
+              style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)" }}
             >
               <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#D1D5DB" strokeWidth="1.5">
                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -191,7 +191,7 @@ export default function ReportsPage() {
                 <line x1="8" y1="13" x2="16" y2="13" />
                 <line x1="8" y1="17" x2="16" y2="17" />
               </svg>
-              <p style={{ fontSize: "13px", color: "#9CA3AF" }}>No statements yet. Upload a PDF bank statement to get started.</p>
+              <p style={{ fontSize: "13px", color: "var(--text-tertiary)" }}>No statements yet. Upload a PDF bank statement to get started.</p>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -208,23 +208,26 @@ export default function ReportsPage() {
                     key={stmt.id}
                     className="rounded-xl overflow-hidden relative"
                     style={{
-                      backgroundColor: "#FFFFFF",
-                      border: `1px solid ${isOpen ? "#36B76B" : "#E5E7EB"}`,
+                      backgroundColor: "var(--surface)",
+                      border: `1px solid ${isOpen ? "#36B76B" : "var(--border-base)"}`,
                       boxShadow: isOpen ? "0px 0px 0px 3px rgba(54,183,107,0.1)" : "0px 1px 2px rgba(0,0,0,0.05)",
                       animation: `fadeInUp 0.4s ease-out ${0.05 + idx * 0.06}s both`,
                       transition: "border-color 0.15s, box-shadow 0.15s",
                     }}
                   >
                     {/* Statement header row */}
-                    <button
-                      className="w-full flex items-center justify-between px-5 py-4 text-left"
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      className="w-full flex items-center justify-between px-5 py-4 text-left cursor-pointer"
                       onClick={() => setExpanded(isOpen ? null : stmt.id)}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setExpanded(isOpen ? null : stmt.id); }}
                     >
                       <div className="flex items-center gap-3">
                         {/* Icon */}
                         <div
                           className="flex items-center justify-center shrink-0"
-                          style={{ width: "36px", height: "36px", borderRadius: "10px", backgroundColor: isOpen ? "rgba(54,183,107,0.1)" : "#F3F4F6" }}
+                          style={{ width: "36px", height: "36px", borderRadius: "10px", backgroundColor: isOpen ? "rgba(54,183,107,0.1)" : "var(--surface-hover)" }}
                         >
                           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={isOpen ? "#36B76B" : "#6B7280"} strokeWidth="2">
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -232,22 +235,22 @@ export default function ReportsPage() {
                           </svg>
                         </div>
                         <div>
-                          <p style={{ fontSize: "13px", fontWeight: 600, color: "#111827" }}>{stmt.transaction_name}</p>
-                          <p style={{ fontSize: "11px", color: "#9CA3AF", marginTop: "1px" }}>Uploaded {uploadedDate} · {stmt.data.length} transactions</p>
+                          <p style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>{stmt.transaction_name}</p>
+                          <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "1px" }}>Uploaded {uploadedDate} · {stmt.data.length} transactions</p>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-6">
                         <div className="text-right">
-                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Credits</p>
+                          <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Credits</p>
                           <p style={{ fontSize: "13px", fontWeight: 600, color: "#36B76B" }}>{fmt(stmtIncome)}</p>
                         </div>
                         <div className="text-right">
-                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Debits</p>
+                          <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Debits</p>
                           <p style={{ fontSize: "13px", fontWeight: 600, color: "#F4A13A" }}>{fmt(stmtSpend)}</p>
                         </div>
                         <div className="text-right">
-                          <p style={{ fontSize: "10px", color: "#9CA3AF", marginBottom: "1px" }}>Net</p>
+                          <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Net</p>
                           <p style={{ fontSize: "13px", fontWeight: 600, color: net >= 0 ? "#36B76B" : "#EF4444" }}>
                             {net >= 0 ? "+" : ""}{fmt(Math.abs(net))}
                           </p>
@@ -257,9 +260,9 @@ export default function ReportsPage() {
                     <button
                       onClick={(e) => { e.stopPropagation(); setDeleteTarget(stmt); }}
                       className=""
-                      style={{ padding: "4px", borderRadius: "6px", border: "none", backgroundColor: "transparent", cursor: "pointer", color: "#9CA3AF" }}
+                      style={{ padding: "4px", borderRadius: "6px", border: "none", backgroundColor: "transparent", cursor: "pointer", color: "var(--text-tertiary)" }}
                       onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#EF4444"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "rgba(239,68,68,0.08)"; }}
-                      onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#9CA3AF"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent"; }}
+                      onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-tertiary)"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent"; }}
                       title="Delete statement"
                     >
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -271,16 +274,16 @@ export default function ReportsPage() {
                     </button>
                         </div>
                         <svg
-                          width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2"
+                          width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2"
                           style={{ transform: isOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s" }}
                         >
                           <polyline points="6 9 12 15 18 9" />
                         </svg>
                       </div>
-                    </button>
+                    </div>
 
                     {/* Spend bar */}
-                    <div style={{ height: "3px", backgroundColor: "#F3F4F6" }}>
+                    <div style={{ height: "3px", backgroundColor: "var(--surface-hover)" }}>
                       <div
                         style={{
                           height: "100%",
@@ -294,13 +297,13 @@ export default function ReportsPage() {
 
                     {/* Expanded: transaction preview */}
                     {isOpen && (
-                      <div style={{ borderTop: "1px solid #F0F0F0" }}>
+                      <div style={{ borderTop: "1px solid var(--border-base)" }}>
                         {/* Action bar */}
                         <div
                           className="flex items-center justify-between px-5 py-3"
-                          style={{ borderBottom: "1px solid #F9FAFB" }}
+                          style={{ borderBottom: "1px solid var(--border-base)" }}
                         >
-                          <p style={{ fontSize: "12px", fontWeight: 500, color: "#374151" }}>
+                          <p style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)" }}>
                             {stmt.data.length} transactions
                           </p>
                           <button
@@ -328,7 +331,7 @@ export default function ReportsPage() {
                                   <th
                                     key={col}
                                     className="px-5 py-2.5 text-left"
-                                    style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.05em" }}
+                                    style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.05em" }}
                                   >
                                     {col}
                                   </th>
@@ -339,17 +342,17 @@ export default function ReportsPage() {
                               {stmt.data.map((tx, i) => (
                                 <tr
                                   key={i}
-                                  style={{ borderBottom: i < stmt.data.length - 1 ? "1px solid #F9FAFB" : "none" }}
-                                  onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "#F9FAFB")}
+                                  style={{ borderBottom: i < stmt.data.length - 1 ? "1px solid var(--border-base)" : "none" }}
+                                  onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "var(--surface-hover)")}
                                   onMouseLeave={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "transparent")}
                                 >
                                   <td className="px-5 py-2.5">
-                                    <span style={{ fontSize: "12px", fontWeight: 500, color: "#374151" }} className="truncate max-w-[220px] block">
+                                    <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)" }} className="truncate max-w-[220px] block">
                                       {tx.title}
                                     </span>
                                   </td>
                                   <td className="px-5 py-2.5">
-                                    <span style={{ fontSize: "11px", color: "#9CA3AF" }}>{tx.date ?? "—"}</span>
+                                    <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>{tx.date ?? "—"}</span>
                                   </td>
                                   <td className="px-5 py-2.5">
                                     <span style={{ fontSize: "12px", fontWeight: 600, color: tx.amount && tx.amount > 0 ? "#36B76B" : tx.amount && tx.amount < 0 ? "#EF4444" : "#9CA3AF" }}>
@@ -382,13 +385,13 @@ export default function ReportsPage() {
         >
           <div
             className="rounded-xl p-6 flex flex-col gap-4"
-            style={{ backgroundColor: "#FFFFFF", width: "360px", boxShadow: "0px 20px 60px rgba(0,0,0,0.15)" }}
+            style={{ backgroundColor: "var(--surface)", width: "360px", boxShadow: "0px 20px 60px rgba(0,0,0,0.15)" }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex flex-col gap-1">
-              <p style={{ fontSize: "15px", fontWeight: 700, color: "#111827" }}>Delete statement?</p>
-              <p style={{ fontSize: "13px", color: "#6B7280", lineHeight: 1.5 }}>
-                <span style={{ fontWeight: 600, color: "#374151" }}>{deleteTarget.transaction_name}</span> and all{" "}
+              <p style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>Delete statement?</p>
+              <p style={{ fontSize: "13px", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                <span style={{ fontWeight: 600, color: "var(--text-medium)" }}>{deleteTarget.transaction_name}</span> and all{" "}
                 {deleteTarget.data.length} transaction{deleteTarget.data.length !== 1 ? "s" : ""} will be permanently removed.
               </p>
             </div>
@@ -396,7 +399,7 @@ export default function ReportsPage() {
               <button
                 onClick={() => setDeleteTarget(null)}
                 disabled={deleting}
-                style={{ padding: "8px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: 500, color: "#374151", border: "1px solid #E5E7EB", backgroundColor: "#FFFFFF", cursor: "pointer" }}
+                style={{ padding: "8px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: 500, color: "var(--text-medium)", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)", cursor: "pointer" }}
               >
                 Cancel
               </button>

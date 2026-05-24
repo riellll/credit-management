@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { useTheme } from "next-themes";
 import { signOut } from "@/lib/auth-client";
 import UploadPDFModal from "./UploadPDFModal";
 
@@ -135,7 +136,8 @@ async function exportTransactionsCSV() {
 
 export default function LeftSidebar({ session }: Props) {
   const pathname = usePathname();
-  const [darkMode, setDarkMode] = useState(false);
+  const { theme, setTheme } = useTheme();
+  const darkMode = theme === 'dark';
   const [showUpload, setShowUpload] = useState(false);
 
   const isActive = (href: string) =>
@@ -144,7 +146,7 @@ export default function LeftSidebar({ session }: Props) {
   return (
     <aside
       className="flex flex-col h-screen shrink-0"
-      style={{ width: "220px", borderRight: "1px solid #E5E7EB", backgroundColor: "#FFFFFF" }}
+      style={{ width: "220px", borderRight: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
     >
       {/* Logo */}
       <div className="flex items-center gap-2.5 px-5 py-5">
@@ -157,7 +159,7 @@ export default function LeftSidebar({ session }: Props) {
             <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
           </svg>
         </div>
-        <span style={{ fontSize: "17px", fontWeight: 700, color: "#111827", letterSpacing: "-0.01em" }}>
+        <span style={{ fontSize: "17px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.01em" }}>
           Spendwise
         </span>
       </div>
@@ -168,7 +170,7 @@ export default function LeftSidebar({ session }: Props) {
         <div className="mb-4">
           <p
             className="px-3 mb-1"
-            style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", letterSpacing: "0.06em", textTransform: "uppercase" }}
+            style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-tertiary)", letterSpacing: "0.06em", textTransform: "uppercase" }}
           >
             Main Menu
           </p>
@@ -182,19 +184,19 @@ export default function LeftSidebar({ session }: Props) {
                 style={{
                   fontSize: "13px",
                   fontWeight: active ? 500 : 400,
-                  color: active ? "#36B76B" : "#6B7280",
+                  color: active ? "#36B76B" : "var(--text-secondary)",
                   backgroundColor: active ? "rgba(54,183,107,0.08)" : "transparent",
                   textDecoration: "none",
                   display: "flex",
                 }}
                 onMouseEnter={(e) => {
-                  if (!active) (e.currentTarget as HTMLAnchorElement).style.backgroundColor = "#F3F4F6";
+                  if (!active) (e.currentTarget as HTMLAnchorElement).style.backgroundColor = "var(--surface-hover)";
                 }}
                 onMouseLeave={(e) => {
                   if (!active) (e.currentTarget as HTMLAnchorElement).style.backgroundColor = "transparent";
                 }}
               >
-                <span style={{ color: active ? "#36B76B" : "#9CA3AF" }}>{item.icon}</span>
+                <span style={{ color: active ? "#36B76B" : "var(--text-tertiary)" }}>{item.icon}</span>
                 {item.label}
               </Link>
             );
@@ -205,7 +207,7 @@ export default function LeftSidebar({ session }: Props) {
         <div className="mb-4">
           <p
             className="px-3 mb-1"
-            style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", letterSpacing: "0.06em", textTransform: "uppercase" }}
+            style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-tertiary)", letterSpacing: "0.06em", textTransform: "uppercase" }}
           >
             Tools
           </p>
@@ -214,11 +216,11 @@ export default function LeftSidebar({ session }: Props) {
               key={item.id}
               onClick={item.id === "upload" ? () => setShowUpload(true) : exportTransactionsCSV}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
-              style={{ fontSize: "13px", fontWeight: 400, color: "#6B7280", backgroundColor: "transparent" }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
+              style={{ fontSize: "13px", fontWeight: 400, color: "var(--text-secondary)", backgroundColor: "transparent" }}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
               onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
             >
-              <span style={{ color: "#9CA3AF" }}>{item.icon}</span>
+              <span style={{ color: "var(--text-tertiary)" }}>{item.icon}</span>
               {item.label}
             </button>
           ))}
@@ -228,7 +230,7 @@ export default function LeftSidebar({ session }: Props) {
         <div>
           <p
             className="px-3 mb-1"
-            style={{ fontSize: "10px", fontWeight: 600, color: "#9CA3AF", letterSpacing: "0.06em", textTransform: "uppercase" }}
+            style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-tertiary)", letterSpacing: "0.06em", textTransform: "uppercase" }}
           >
             Latest Access
           </p>
@@ -236,8 +238,8 @@ export default function LeftSidebar({ session }: Props) {
             <button
               key={item.id}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
-              style={{ fontSize: "13px", color: "#6B7280", backgroundColor: "transparent" }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
+              style={{ fontSize: "13px", color: "var(--text-secondary)", backgroundColor: "transparent" }}
+              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
               onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
             >
               <svg width="8" height="8" viewBox="0 0 8 8">
@@ -250,23 +252,23 @@ export default function LeftSidebar({ session }: Props) {
       </div>
 
       {/* Bottom section */}
-      <div style={{ borderTop: "1px solid #E5E7EB" }} className="px-3 py-3">
+      <div style={{ borderTop: "1px solid var(--border-base)" }} className="px-3 py-3">
         {/* User info */}
         <div className="px-3 py-2 mb-1">
-          <p style={{ fontSize: "12px", fontWeight: 500, color: "#111827" }} className="truncate">
+          <p style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-primary)" }} className="truncate">
             {session?.user?.name || session?.user?.email}
           </p>
-          <p style={{ fontSize: "11px", color: "#9CA3AF" }} className="truncate">
+          <p style={{ fontSize: "11px", color: "var(--text-tertiary)" }} className="truncate">
             {session?.user?.email}
           </p>
         </div>
 
         {/* Dark mode toggle */}
         <button
-          onClick={() => setDarkMode(!darkMode)}
+          onClick={() => setTheme(darkMode ? 'light' : 'dark')}
           className="w-full flex items-center justify-between px-3 py-2 rounded-lg transition-all"
-          style={{ fontSize: "13px", color: "#6B7280" }}
-          onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
+          style={{ fontSize: "13px", color: "var(--text-secondary)" }}
+          onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
           onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
         >
           <div className="flex items-center gap-2.5">
@@ -279,14 +281,14 @@ export default function LeftSidebar({ session }: Props) {
             className="relative transition-all duration-300"
             style={{
               width: "32px", height: "18px", borderRadius: "9px",
-              backgroundColor: darkMode ? "#36B76B" : "#E5E7EB",
+              backgroundColor: darkMode ? "#36B76B" : "var(--border-base)",
             }}
           >
             <div
               className="absolute top-1 transition-all duration-300"
               style={{
                 width: "10px", height: "10px", borderRadius: "50%",
-                backgroundColor: "#FFFFFF",
+                backgroundColor: "var(--surface)",
                 left: darkMode ? "18px" : "4px",
               }}
             />
@@ -296,8 +298,8 @@ export default function LeftSidebar({ session }: Props) {
         {/* Help */}
         <button
           className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all"
-          style={{ fontSize: "13px", color: "#6B7280" }}
-          onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#F3F4F6")}
+          style={{ fontSize: "13px", color: "var(--text-secondary)" }}
+          onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
           onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

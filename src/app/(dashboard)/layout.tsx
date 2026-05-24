@@ -13,10 +13,10 @@ export default function DashboardLayout({ children }: Props) {
 
   if (isPending) {
     return (
-      <div className="h-screen flex items-center justify-center bg-[#F9FAFB]">
+      <div className="h-screen flex items-center justify-center" style={{ backgroundColor: "var(--surface-subtle)" }}>
         <div className="flex flex-col items-center gap-3">
           <div className="w-8 h-8 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
-          <p className="text-[13px] text-[#6B7280]">Loading...</p>
+          <p className="text-[13px]" style={{ color: "var(--text-secondary)" }}>Loading...</p>
         </div>
       </div>
     );
@@ -28,8 +28,8 @@ export default function DashboardLayout({ children }: Props) {
 
   return (
     <div
-      className="flex h-screen bg-[#F9FAFB] overflow-hidden"
-      style={{ fontFamily: "var(--font-inter), Inter, sans-serif" }}
+      className="flex h-screen overflow-hidden"
+      style={{ backgroundColor: "var(--surface-subtle)", fontFamily: "var(--font-inter), Inter, sans-serif" }}
     >
       <LeftSidebar session={session} />
       {children}

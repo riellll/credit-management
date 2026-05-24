@@ -102,7 +102,7 @@ function RingChart({ spend, income }: { spend: number; income: number }) {
 
   return (
     <svg width="140" height="140" viewBox="0 0 140 140">
-      <circle cx="70" cy="70" r={r} fill="none" stroke="#F3F4F6" strokeWidth="14" />
+      <circle cx="70" cy="70" r={r} fill="none" stroke="var(--border-base)" strokeWidth="14" />
       <circle
         cx="70" cy="70" r={r}
         fill="none" stroke="#36B76B" strokeWidth="14"
@@ -119,7 +119,7 @@ function RingChart({ spend, income }: { spend: number; income: number }) {
         strokeLinecap="round"
         style={{ animation: "drawRing 1s ease-out 0.5s both", transformOrigin: "center" }}
       />
-      <text x="70" y="65" textAnchor="middle" style={{ fontSize: "11px", fill: "#9CA3AF", fontWeight: 500 }}>Net flow</text>
+      <text x="70" y="65" textAnchor="middle" style={{ fontSize: "11px", fill: "var(--text-tertiary)", fontWeight: 500 }}>Net flow</text>
       <text x="70" y="82" textAnchor="middle" style={{ fontSize: "15px", fill: income >= spend ? "#36B76B" : "#EF4444", fontWeight: 700 }}>
         {income >= spend ? "+" : "-"}${Math.abs(income - spend) >= 1000 ? `${(Math.abs(income - spend) / 1000).toFixed(1)}K` : Math.abs(income - spend).toFixed(0)}
       </text>
@@ -161,17 +161,17 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         {/* Ring chart card */}
         <div
           className="p-5 rounded-xl flex flex-col items-center justify-center"
-          style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
+          style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
         >
           <RingChart spend={totalSpend} income={totalIncome} />
           <div className="flex items-center gap-4 mt-3">
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
-              <span style={{ fontSize: "11px", color: "#6B7280" }}>Payments</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Payments</span>
             </div>
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-              <span style={{ fontSize: "11px", color: "#6B7280" }}>Purchases</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Purchases</span>
             </div>
           </div>
         </div>
@@ -187,11 +187,11 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             <div
               key={s.label}
               className="p-4 rounded-xl"
-              style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
+              style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
             >
-              <p style={{ fontSize: "11px", fontWeight: 500, color: "#6B7280", marginBottom: "6px" }}>{s.label}</p>
+              <p style={{ fontSize: "11px", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "6px" }}>{s.label}</p>
               <p style={{ fontSize: "20px", fontWeight: 700, color: s.color, letterSpacing: "-0.03em", lineHeight: 1 }}>{s.value}</p>
-              <p style={{ fontSize: "11px", color: "#9CA3AF", marginTop: "4px" }}>{s.sub}</p>
+              <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "4px" }}>{s.sub}</p>
             </div>
           ))}
         </div>
@@ -200,21 +200,21 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
       {/* Monthly bar chart */}
       <div
         className="p-5 rounded-xl mb-5"
-        style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)", animation: "fadeInUp 0.5s ease-out 0.15s both" }}
+        style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)", animation: "fadeInUp 0.5s ease-out 0.15s both" }}
       >
         <div className="flex items-center justify-between mb-5">
           <div>
-            <p style={{ fontSize: "14px", fontWeight: 600, color: "#111827" }}>Monthly Overview</p>
-            <p style={{ fontSize: "11px", color: "#9CA3AF", marginTop: "2px" }}>Credits vs debits by month</p>
+            <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Monthly Overview</p>
+            <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>Credits vs debits by month</p>
           </div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
-              <span style={{ fontSize: "11px", color: "#6B7280" }}>Payments</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Payments</span>
             </div>
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-              <span style={{ fontSize: "11px", color: "#6B7280" }}>Purchases</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Purchases</span>
             </div>
           </div>
         </div>
@@ -223,7 +223,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           {/* Y-axis */}
           <div className="flex flex-col justify-between pb-6" style={{ height: `${chartH + 24}px` }}>
             {[maxMonthly, maxMonthly * 0.75, maxMonthly * 0.5, maxMonthly * 0.25, 0].map((v, i) => (
-              <span key={i} style={{ fontSize: "10px", color: "#9CA3AF", lineHeight: 1 }}>
+              <span key={i} style={{ fontSize: "10px", color: "var(--text-tertiary)", lineHeight: 1 }}>
                 {v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v.toFixed(0)}
               </span>
             ))}
@@ -261,7 +261,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             <div className="flex justify-between pt-2">
               {MONTHS.map((m) => (
                 <div key={m} className="flex-1 flex justify-center">
-                  <span style={{ fontSize: "10px", color: "#9CA3AF" }}>{m}</span>
+                  <span style={{ fontSize: "10px", color: "var(--text-tertiary)" }}>{m}</span>
                 </div>
               ))}
             </div>
@@ -272,15 +272,15 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
       {/* Spending by category */}
       <div
         className="p-5 rounded-xl"
-        style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)", animation: "fadeInUp 0.5s ease-out 0.25s both" }}
+        style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)", animation: "fadeInUp 0.5s ease-out 0.25s both" }}
       >
         <div className="mb-5">
-          <p style={{ fontSize: "14px", fontWeight: 600, color: "#111827" }}>Spending by Category</p>
-          <p style={{ fontSize: "11px", color: "#9CA3AF", marginTop: "2px" }}>Breakdown of debit transactions</p>
+          <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Spending by Category</p>
+          <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>Breakdown of debit transactions</p>
         </div>
 
         {categoryMap.length === 0 ? (
-          <p style={{ fontSize: "13px", color: "#9CA3AF", textAlign: "center", padding: "24px 0" }}>
+          <p style={{ fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", padding: "24px 0" }}>
             No spend data yet. Upload a PDF bank statement to get started.
           </p>
         ) : (
@@ -293,16 +293,16 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                   <div className="flex items-center justify-between mb-1.5">
                     <div className="flex items-center gap-2">
                       <div style={{ width: "10px", height: "10px", borderRadius: "3px", backgroundColor: color, flexShrink: 0 }} />
-                      <span style={{ fontSize: "12px", fontWeight: 500, color: "#374151" }}>{cat}</span>
+                      <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)" }}>{cat}</span>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span style={{ fontSize: "11px", color: "#9CA3AF" }}>{pct.toFixed(1)}%</span>
-                      <span style={{ fontSize: "12px", fontWeight: 600, color: "#111827", minWidth: "60px", textAlign: "right" }}>
+                      <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>{pct.toFixed(1)}%</span>
+                      <span style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-primary)", minWidth: "60px", textAlign: "right" }}>
                         {fmt(amount)}
                       </span>
                     </div>
                   </div>
-                  <div style={{ height: "6px", borderRadius: "3px", backgroundColor: "#F3F4F6", overflow: "hidden" }}>
+                  <div style={{ height: "6px", borderRadius: "3px", backgroundColor: "var(--surface-hover)", overflow: "hidden" }}>
                     <div
                       style={{
                         height: "100%", borderRadius: "3px",

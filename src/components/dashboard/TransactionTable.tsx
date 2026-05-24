@@ -37,8 +37,8 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
     <div
       className="mb-5 rounded-xl overflow-hidden"
       style={{
-        backgroundColor: "#FFFFFF",
-        border: "1px solid #E5E7EB",
+        backgroundColor: "var(--surface)",
+        border: "1px solid var(--border-base)",
         boxShadow: "0px 1px 2px rgba(0,0,0,0.05)",
         animation: "fadeInUp 0.5s ease-out 0.35s both",
       }}
@@ -51,8 +51,8 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
       `}</style>
 
       {/* Header */}
-      <div className="flex items-center justify-between p-5 pb-4" style={{ borderBottom: "1px solid #F0F0F0" }}>
-        <p style={{ fontSize: "14px", fontWeight: 600, color: "#111827" }}>Most Recent Transactions</p>
+      <div className="flex items-center justify-between p-5 pb-4" style={{ borderBottom: "1px solid var(--border-base)" }}>
+        <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Most Recent Transactions</p>
         <div className="flex items-center gap-2">
           <span
             className="px-2 py-0.5 rounded"
@@ -66,7 +66,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
       {loading ? (
         <div className="p-8 flex items-center justify-center">
           <div className="w-5 h-5 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
-          <span className="ml-2" style={{ fontSize: "13px", color: "#6B7280" }}>Loading...</span>
+          <span className="ml-2" style={{ fontSize: "13px", color: "var(--text-secondary)" }}>Loading...</span>
         </div>
       ) : allTxs.length === 0 ? (
         <div className="p-8 flex flex-col items-center gap-2">
@@ -74,18 +74,18 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
             <polyline points="14 2 14 8 20 8" />
           </svg>
-          <p style={{ fontSize: "13px", color: "#9CA3AF" }}>No transactions yet. Upload a PDF to get started.</p>
+          <p style={{ fontSize: "13px", color: "var(--text-tertiary)" }}>No transactions yet. Upload a PDF to get started.</p>
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full">
             <thead>
-              <tr style={{ borderBottom: "1px solid #F0F0F0" }}>
+              <tr style={{ borderBottom: "1px solid var(--border-base)" }}>
                 {["Transaction", "Date", "Post Date", "Type", "Amount"].map((col) => (
                   <th
                     key={col}
                     className="px-5 py-3 text-left"
-                    style={{ fontSize: "11px", fontWeight: 600, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.05em" }}
+                    style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.05em" }}
                   >
                     {col}
                   </th>
@@ -99,10 +99,10 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
                   <tr
                     key={i}
                     style={{
-                      borderBottom: i < allTxs.length - 1 ? "1px solid #F9FAFB" : "none",
+                      borderBottom: i < allTxs.length - 1 ? "1px solid var(--border-base)" : "none",
                       animation: `fadeInUp 0.4s ease-out ${0.05 * (i % 10)}s both`,
                     }}
-                    onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "#F9FAFB")}
+                    onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "var(--surface-hover)")}
                     onMouseLeave={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "transparent")}
                   >
                     {/* Transaction name */}
@@ -116,18 +116,18 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
                             <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
                           </svg>
                         </div>
-                        <span style={{ fontSize: "12px", fontWeight: 500, color: "#111827" }} className="truncate max-w-[180px]">
+                        <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-primary)" }} className="truncate max-w-[180px]">
                           {tx.title}
                         </span>
                       </div>
                     </td>
                     {/* Date */}
                     <td className="px-5 py-3">
-                      <span style={{ fontSize: "12px", fontWeight: 500, color: "#6B7280" }}>{tx.date ?? "—"}</span>
+                      <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-secondary)" }}>{tx.date ?? "—"}</span>
                     </td>
                     {/* Post date */}
                     <td className="px-5 py-3">
-                      <span style={{ fontSize: "12px", color: "#9CA3AF" }}>{tx.post ?? "—"}</span>
+                      <span style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>{tx.post ?? "—"}</span>
                     </td>
                     {/* Type */}
                     <td className="px-5 py-3">
@@ -164,8 +164,8 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
             </tbody>
           </table>
           {allTxs.length > 50 && (
-            <div className="px-5 py-3" style={{ borderTop: "1px solid #F0F0F0" }}>
-              <p style={{ fontSize: "11px", color: "#9CA3AF" }}>Showing 50 of {allTxs.length} transactions</p>
+            <div className="px-5 py-3" style={{ borderTop: "1px solid var(--border-base)" }}>
+              <p style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>Showing 50 of {allTxs.length} transactions</p>
             </div>
           )}
         </div>

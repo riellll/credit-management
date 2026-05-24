@@ -55,8 +55,8 @@ export default function ActivityChart({ savedTransactions }: Props) {
     <div
       className="mb-5 p-5 rounded-xl"
       style={{
-        backgroundColor: "#FFFFFF",
-        border: "1px solid #E5E7EB",
+        backgroundColor: "var(--surface)",
+        border: "1px solid var(--border-base)",
         boxShadow: "0px 1px 2px rgba(0,0,0,0.05)",
         animation: "fadeInUp 0.5s ease-out 0.2s both",
       }}
@@ -74,15 +74,15 @@ export default function ActivityChart({ savedTransactions }: Props) {
 
       {/* Header */}
       <div className="flex items-center justify-between mb-5">
-        <p style={{ fontSize: "14px", fontWeight: 600, color: "#111827" }}>Activity</p>
+        <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Activity</p>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5">
             <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
-            <span style={{ fontSize: "11px", color: "#6B7280" }}>Credits</span>
+            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Credits</span>
           </div>
           <div className="flex items-center gap-1.5">
             <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-            <span style={{ fontSize: "11px", color: "#6B7280" }}>Debits</span>
+            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Debits</span>
           </div>
         </div>
       </div>
@@ -92,7 +92,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
         {/* Y-axis */}
         <div className="flex flex-col justify-between pb-6" style={{ height: `${chartH + 24}px` }}>
           {[...yLabels].reverse().map((v) => (
-            <span key={v} style={{ fontSize: "10px", color: "#9CA3AF", lineHeight: 1 }}>
+            <span key={v} style={{ fontSize: "10px", color: "var(--text-tertiary)", lineHeight: 1 }}>
               {v >= 1000 ? `${v / 1000}k` : v}
             </span>
           ))}
@@ -138,7 +138,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
           <div className="flex justify-between pt-2">
             {DAYS.map((day) => (
               <div key={day} className="flex-1 flex justify-center">
-                <span style={{ fontSize: "10px", color: "#9CA3AF" }}>{day}</span>
+                <span style={{ fontSize: "10px", color: "var(--text-tertiary)" }}>{day}</span>
               </div>
             ))}
           </div>

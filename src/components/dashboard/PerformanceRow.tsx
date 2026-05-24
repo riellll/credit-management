@@ -19,8 +19,8 @@ function ProgressBar({ label, value, max, color, trackColor, delay }: ProgressBa
   return (
     <div>
       <div className="flex justify-between mb-1">
-        <span style={{ fontSize: "11px", color: "#6B7280" }}>{label}</span>
-        <span style={{ fontSize: "11px", fontWeight: 600, color: "#111827" }}>
+        <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>{label}</span>
+        <span style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-primary)" }}>
           {pct.toFixed(0)}%
         </span>
       </div>
@@ -66,15 +66,15 @@ function PerformanceCard({
     <div
       className="p-5 rounded-xl"
       style={{
-        backgroundColor: "#FFFFFF",
-        border: "1px solid #E5E7EB",
+        backgroundColor: "var(--surface)",
+        border: "1px solid var(--border-base)",
         boxShadow: "0px 1px 2px rgba(0,0,0,0.05)",
         animation: `fadeInUp 0.5s ease-out ${delay} both`,
       }}
     >
       <div className="flex items-center justify-between mb-3">
-        <p style={{ fontSize: "14px", fontWeight: 600, color: "#111827" }}>{title}</p>
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2">
+        <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>{title}</p>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2">
           <circle cx="12" cy="12" r="10" />
           <line x1="12" y1="8" x2="12" y2="12" />
           <line x1="12" y1="16" x2="12.01" y2="16" />
@@ -83,7 +83,7 @@ function PerformanceCard({
 
       {/* Main metric */}
       <div className="flex items-end gap-2 mb-4">
-        <span style={{ fontSize: "28px", fontWeight: 700, color: "#111827", letterSpacing: "-0.05em", lineHeight: 1 }}>
+        <span style={{ fontSize: "28px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.05em", lineHeight: 1 }}>
           {mainValue}
         </span>
         <div className="flex items-center gap-1 mb-0.5">

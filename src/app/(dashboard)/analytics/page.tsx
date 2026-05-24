@@ -13,10 +13,10 @@ console.log(statements[0].data, "statements in analytics page");
 
         {/* Header */}
         <div className="mb-6">
-          <h1 style={{ fontSize: "22px", fontWeight: 700, color: "#111827", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+          <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
             Analytics
           </h1>
-          <p style={{ fontSize: "13px", color: "#6B7280", marginTop: "4px" }}>
+          <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
             {`Insights from ${statements.flatMap((s) => s.data).length} transactions`}
           </p>
         </div>

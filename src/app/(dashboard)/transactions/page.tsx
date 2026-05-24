@@ -110,10 +110,10 @@ export default function TransactionsPage() {
 
           {/* Header */}
           <div className="mb-6" style={{ animation: "fadeInUp 0.5s ease-out both" }}>
-            <h1 style={{ fontSize: "22px", fontWeight: 700, color: "#111827", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+            <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
               Transactions
             </h1>
-            <p style={{ fontSize: "13px", color: "#6B7280", marginTop: "4px" }}>
+            <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
               {loading ? "Loading..." : `${allTxs.length} total transactions across ${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""}`}
             </p>
           </div>
@@ -128,9 +128,9 @@ export default function TransactionsPage() {
               <div
                 key={card.label}
                 className="p-4 rounded-xl"
-                style={{ backgroundColor: "#FFFFFF", border: "1px solid #E5E7EB", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
+                style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
               >
-                <p style={{ fontSize: "11px", fontWeight: 500, color: "#6B7280", marginBottom: "6px" }}>{card.label}</p>
+                <p style={{ fontSize: "11px", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "6px" }}>{card.label}</p>
                 <p style={{ fontSize: "24px", fontWeight: 700, color: card.color, letterSpacing: "-0.04em", lineHeight: 1 }}>
                   {loading ? "—" : card.value}
                 </p>
@@ -146,9 +146,9 @@ export default function TransactionsPage() {
             {/* Search */}
             <div
               className="flex items-center gap-2 flex-1 px-3 py-2 rounded-lg"
-              style={{ border: "1px solid #E5E7EB", backgroundColor: "#FFFFFF" }}
+              style={{ border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9CA3AF" strokeWidth="2">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2">
                 <circle cx="11" cy="11" r="8" />
                 <line x1="21" y1="21" x2="16.65" y2="16.65" />
               </svg>
@@ -158,10 +158,10 @@ export default function TransactionsPage() {
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 placeholder="Search transactions..."
                 className="flex-1 bg-transparent outline-none"
-                style={{ fontSize: "13px", color: "#374151" }}
+                style={{ fontSize: "13px", color: "var(--text-medium)" }}
               />
               {search && (
-                <button onClick={() => setSearch("")} style={{ color: "#9CA3AF" }}>
+                <button onClick={() => setSearch("")} style={{ color: "var(--text-tertiary)" }}>
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
                   </svg>
@@ -170,7 +170,7 @@ export default function TransactionsPage() {
             </div>
 
             {/* Filter pills */}
-            <div className="flex items-center gap-1.5" style={{ backgroundColor: "#F3F4F6", borderRadius: "8px", padding: "3px" }}>
+            <div className="flex items-center gap-1.5" style={{ backgroundColor: "var(--surface-hover)", borderRadius: "8px", padding: "3px" }}>
               {(["all", "credit", "debit"] as const).map((f) => (
                 <button
                   key={f}
@@ -179,8 +179,8 @@ export default function TransactionsPage() {
                   style={{
                     fontSize: "12px",
                     fontWeight: filter === f ? 500 : 400,
-                    color: filter === f ? "#111827" : "#6B7280",
-                    backgroundColor: filter === f ? "#FFFFFF" : "transparent",
+                    color: filter === f ? "var(--text-primary)" : "var(--text-secondary)",
+                    backgroundColor: filter === f ? "var(--surface)" : "transparent",
                     boxShadow: filter === f ? "0px 1px 2px rgba(0,0,0,0.08)" : "none",
                     textTransform: "capitalize",
                   }}
@@ -203,8 +203,8 @@ export default function TransactionsPage() {
           <div
             className="rounded-xl overflow-hidden mb-5"
             style={{
-              backgroundColor: "#FFFFFF",
-              border: "1px solid #E5E7EB",
+              backgroundColor: "var(--surface)",
+              border: "1px solid var(--border-base)",
               boxShadow: "0px 1px 2px rgba(0,0,0,0.05)",
               animation: "fadeInUp 0.5s ease-out 0.15s both",
             }}
@@ -212,14 +212,14 @@ export default function TransactionsPage() {
             {loading ? (
               <div className="p-10 flex items-center justify-center gap-2">
                 <div className="w-5 h-5 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
-                <span style={{ fontSize: "13px", color: "#6B7280" }}>Loading transactions...</span>
+                <span style={{ fontSize: "13px", color: "var(--text-secondary)" }}>Loading transactions...</span>
               </div>
             ) : paginated.length === 0 ? (
               <div className="p-10 flex flex-col items-center gap-3">
                 <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#D1D5DB" strokeWidth="1.5">
                   <path d="M3 7h18M3 12h18M3 17h12" />
                 </svg>
-                <p style={{ fontSize: "13px", color: "#9CA3AF" }}>
+                <p style={{ fontSize: "13px", color: "var(--text-tertiary)" }}>
                   {allTxs.length === 0 ? "No transactions yet. Upload a PDF bank statement to get started." : "No transactions match your search."}
                 </p>
               </div>
@@ -227,12 +227,12 @@ export default function TransactionsPage() {
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
-                    <tr style={{ borderBottom: "1px solid #F0F0F0" }}>
+                    <tr style={{ borderBottom: "1px solid var(--border-base)" }}>
                       {["Transaction", "Statement", "Date", "Post Date", "Type", "Amount", ""].map((col) => (
                         <th
                           key={col}
                           className="px-5 py-3 text-left"
-                          style={{ fontSize: "11px", fontWeight: 600, color: "#9CA3AF", textTransform: "uppercase", letterSpacing: "0.05em" }}
+                          style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.05em" }}
                         >
                           {col}
                         </th>
@@ -250,10 +250,10 @@ export default function TransactionsPage() {
                         <tr
                           key={i}
                           style={{
-                            borderBottom: i < paginated.length - 1 ? "1px solid #F9FAFB" : "none",
+                            borderBottom: i < paginated.length - 1 ? "1px solid var(--border-base)" : "none",
                             animation: `fadeInUp 0.4s ease-out ${0.04 * (i % ITEMS_PER_PAGE)}s both`,
                           }}
-                          onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "#F9FAFB")}
+                          onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "var(--surface-hover)")}
                           onMouseLeave={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "transparent")}
                         >
                           <td className="px-5 py-3">
@@ -266,19 +266,19 @@ export default function TransactionsPage() {
                                   <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
                                 </svg>
                               </div>
-                              <span style={{ fontSize: "12px", fontWeight: 500, color: "#111827" }} className="truncate max-w-[180px]">
+                              <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-primary)" }} className="truncate max-w-[180px]">
                                 {tx.title}
                               </span>
                             </div>
                           </td>
                           <td className="px-5 py-3">
-                            <span style={{ fontSize: "11px", color: "#9CA3AF" }} className="truncate max-w-[120px] block">{tx.source}</span>
+                            <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }} className="truncate max-w-[120px] block">{tx.source}</span>
                           </td>
                           <td className="px-5 py-3">
-                            <span style={{ fontSize: "12px", fontWeight: 500, color: "#6B7280" }}>{tx.date ?? "—"}</span>
+                            <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-secondary)" }}>{tx.date ?? "—"}</span>
                           </td>
                           <td className="px-5 py-3">
-                            <span style={{ fontSize: "12px", color: "#9CA3AF" }}>{tx.post ?? "—"}</span>
+                            <span style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>{tx.post ?? "—"}</span>
                           </td>
                           <td className="px-5 py-3">
                             <span style={{ fontSize: "11px", fontWeight: 600, color: typeColor, backgroundColor: typeBg, padding: "2px 8px", borderRadius: "4px" }}>
@@ -295,9 +295,9 @@ export default function TransactionsPage() {
                           <td className="px-3 py-3">
                             <button
                               onClick={() => setDeleteTarget(tx)}
-                              style={{ padding: "4px", borderRadius: "6px", border: "none", backgroundColor: "transparent", cursor: "pointer", color: "#D1D5DB", display: "flex", alignItems: "center" }}
+                              style={{ padding: "4px", borderRadius: "6px", border: "none", backgroundColor: "transparent", cursor: "pointer", color: "var(--text-tertiary)", display: "flex", alignItems: "center" }}
                               onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#EF4444"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "rgba(239,68,68,0.08)"; }}
-                              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "#D1D5DB"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent"; }}
+                              onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = "var(--text-tertiary)"; (e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent"; }}
                               title="Delete transaction"
                             >
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -320,7 +320,7 @@ export default function TransactionsPage() {
           {/* Pagination */}
           {totalPages > 1 && (
             <div className="flex items-center justify-between" style={{ animation: "fadeInUp 0.5s ease-out 0.2s both" }}>
-              <p style={{ fontSize: "12px", color: "#9CA3AF" }}>
+              <p style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>
                 Showing {(page - 1) * ITEMS_PER_PAGE + 1}–{Math.min(page * ITEMS_PER_PAGE, filtered.length)} of {filtered.length}
               </p>
               <div className="flex items-center gap-1">
@@ -329,9 +329,9 @@ export default function TransactionsPage() {
                   disabled={page === 1}
                   className="flex items-center justify-center w-8 h-8 rounded-lg transition-all"
                   style={{
-                    border: "1px solid #E5E7EB",
-                    backgroundColor: "#FFFFFF",
-                    color: page === 1 ? "#D1D5DB" : "#6B7280",
+                    border: "1px solid var(--border-base)",
+                    backgroundColor: "var(--surface)",
+                    color: page === 1 ? "var(--text-tertiary)" : "var(--text-secondary)",
                     cursor: page === 1 ? "not-allowed" : "pointer",
                   }}
                 >
@@ -349,9 +349,9 @@ export default function TransactionsPage() {
                       style={{
                         fontSize: "12px",
                         fontWeight: p === page ? 600 : 400,
-                        border: `1px solid ${p === page ? "#36B76B" : "#E5E7EB"}`,
-                        backgroundColor: p === page ? "rgba(54,183,107,0.08)" : "#FFFFFF",
-                        color: p === page ? "#36B76B" : "#6B7280",
+                        border: `1px solid ${p === page ? "#36B76B" : "var(--border-base)"}`,
+                        backgroundColor: p === page ? "rgba(54,183,107,0.08)" : "var(--surface)",
+                        color: p === page ? "#36B76B" : "var(--text-secondary)",
                       }}
                     >
                       {p}
@@ -363,9 +363,9 @@ export default function TransactionsPage() {
                   disabled={page === totalPages}
                   className="flex items-center justify-center w-8 h-8 rounded-lg transition-all"
                   style={{
-                    border: "1px solid #E5E7EB",
-                    backgroundColor: "#FFFFFF",
-                    color: page === totalPages ? "#D1D5DB" : "#6B7280",
+                    border: "1px solid var(--border-base)",
+                    backgroundColor: "var(--surface)",
+                    color: page === totalPages ? "var(--text-tertiary)" : "var(--text-secondary)",
                     cursor: page === totalPages ? "not-allowed" : "pointer",
                   }}
                 >
@@ -388,20 +388,20 @@ export default function TransactionsPage() {
         >
           <div
             className="rounded-xl p-6 flex flex-col gap-4"
-            style={{ backgroundColor: "#FFFFFF", width: "360px", boxShadow: "0px 20px 60px rgba(0,0,0,0.15)" }}
+            style={{ backgroundColor: "var(--surface)", width: "360px", boxShadow: "0px 20px 60px rgba(0,0,0,0.15)" }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex flex-col gap-1">
-              <p style={{ fontSize: "15px", fontWeight: 700, color: "#111827" }}>Delete transaction?</p>
-              <p style={{ fontSize: "13px", color: "#6B7280", lineHeight: 1.5 }}>
-                <span style={{ fontWeight: 600, color: "#374151" }}>{deleteTarget.title}</span> will be permanently removed.
+              <p style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>Delete transaction?</p>
+              <p style={{ fontSize: "13px", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                <span style={{ fontWeight: 600, color: "var(--text-medium)" }}>{deleteTarget.title}</span> will be permanently removed.
               </p>
             </div>
             <div className="flex gap-2 justify-end">
               <button
                 onClick={() => setDeleteTarget(null)}
                 disabled={deleting}
-                style={{ padding: "8px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: 500, color: "#374151", border: "1px solid #E5E7EB", backgroundColor: "#FFFFFF", cursor: "pointer" }}
+                style={{ padding: "8px 16px", borderRadius: "8px", fontSize: "13px", fontWeight: 500, color: "var(--text-medium)", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)", cursor: "pointer" }}
               >
                 Cancel
               </button>
