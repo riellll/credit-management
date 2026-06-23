@@ -1,0 +1,30 @@
+import mongoose, { Schema, Model } from 'mongoose';
+
+/**
+ * Tracks AI chat usage per user, per time period, for rate limiting.
+ * One document per (user_id, period). `period` is either:
+ *   - "day:YYYY-MM-DD"  → daily counter
+ *   - "month:YYYY-MM"   → monthly counter
+ */
+export interface IChatUsage {
+  user_id: string;
+  period: string;
+  count: number;
+  updatedAt?: Date;
+}
+
+const ChatUsageSchema = new Schema<IChatUsage>(
+  {
+    user_id: { type: String, required: true },
+    period: { type: String, required: true },
+    count: { type: Number, required: true, default: 0 },
+  },
+  { timestamps: { createdAt: false, updatedAt: true } }
+);
+
+ChatUsageSchema.index({ user_id: 1, period: 1 }, { unique: true });
+
+const ChatUsage: Model<IChatUsage> =
+  mongoose.models.ChatUsage || mongoose.model<IChatUsage>('ChatUsage', ChatUsageSchema);
+
+export default ChatUsage;

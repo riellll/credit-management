@@ -1,23 +1,15 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-
-type Tx = {
-  date?: string | null;
-  post?: string | null;
-  title: string;
-  amount?: number | null;
-};
-
-interface Props {
-  transactions: Tx[];
-}
+import { useAIChat } from "./ai/AIChatContext";
 
 type Message = {
   role: "user" | "ai";
   content: string;
   options?: { icon: string; title: string; caption: string }[];
 };
+
+type ApiMessage = { role: "user" | "assistant"; content: string };
 
 const QUICK_OPTIONS = [
   { icon: "📊", title: "Spending Summary", caption: "Analyze total spend by category" },
@@ -33,45 +25,88 @@ const INITIAL_MESSAGES: Message[] = [
   },
 ];
 
-function getAIResponse(input: string, transactions: Tx[]): string {
-  const lower = input.toLowerCase();
-  const totalSpend = transactions.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
-  const totalIncome = transactions.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
-  const txCount = transactions.length;
-
-  if (lower.includes("spend") || lower.includes("summary")) {
-    return `You have ${txCount} transactions. Total debits: $${totalSpend.toFixed(2)}. Total credits: $${totalIncome.toFixed(2)}. Net: ${(totalIncome - totalSpend) >= 0 ? "+" : ""}$${(totalIncome - totalSpend).toFixed(2)}.`;
-  }
-  if (lower.includes("income") || lower.includes("credit")) {
-    const credits = transactions.filter((t) => t.amount && t.amount > 0);
-    return `Found ${credits.length} credit transactions totaling $${totalIncome.toFixed(2)}.`;
-  }
-  if (lower.includes("unusual") || lower.includes("large")) {
-    const large = transactions.filter((t) => t.amount && Math.abs(t.amount) > 500);
-    if (!large.length) return "No unusually large transactions found (over $500).";
-    return `Found ${large.length} large transactions over $500:\n${large.slice(0, 3).map((t) => `• ${t.title}: $${Math.abs(t.amount!).toFixed(2)}`).join("\n")}${large.length > 3 ? `\n...and ${large.length - 3} more` : ""}`;
-  }
-  if (!txCount) {
-    return "No transaction data loaded yet. Please upload a PDF bank statement first.";
-  }
-  return `I can analyze your ${txCount} transactions. Ask me about spending, income, or unusual activity!`;
-}
-
-export default function AIAssistantPanel({ transactions }: Props) {
+export default function AIAssistantPanel() {
+  const { isOpen, close } = useAIChat();
   const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState("");
+  const [isStreaming, setIsStreaming] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const sendMessage = (text: string) => {
-    if (!text.trim()) return;
-    const userMsg: Message = { role: "user", content: text };
-    const aiMsg: Message = { role: "ai", content: getAIResponse(text, transactions) };
-    setMessages((prev) => [...prev, userMsg, aiMsg]);
+  // Reset to a fresh thread. No persistence yet — this just clears the
+  // current conversation back to the seeded greeting.
+  const startNewConversation = () => {
+    if (isStreaming) return;
+    setMessages(INITIAL_MESSAGES);
     setInput("");
+  };
+
+  if (!isOpen) return null;
+
+  const sendMessage = async (text: string) => {
+    if (!text.trim() || isStreaming) return;
+
+    const userMsg: Message = { role: "user", content: text };
+    const history = [...messages, userMsg];
+    setMessages(history);
+    setInput("");
+    setIsStreaming(true);
+
+    // Build the API conversation from the visible history (skip the seeded greeting).
+    const apiMessages: ApiMessage[] = history
+      .filter((m, i) => !(i === 0 && m.role === "ai"))
+      .map((m) => ({ role: m.role === "ai" ? "assistant" : "user", content: m.content }));
+
+    // Add an empty AI message we'll stream tokens into.
+    setMessages((prev) => [...prev, { role: "ai", content: "" }]);
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: apiMessages }),
+      });
+
+      if (!res.ok || !res.body) {
+        let errMsg = "Sorry, I couldn't process that request. Please try again.";
+        try {
+          const data = await res.json();
+          if (data?.error) errMsg = data.error;
+        } catch {
+          /* response wasn't JSON — keep the default message */
+        }
+        throw new Error(errMsg);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        setMessages((prev) => {
+          const next = [...prev];
+          next[next.length - 1] = {
+            ...next[next.length - 1],
+            content: next[next.length - 1].content + chunk,
+          };
+          return next;
+        });
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Sorry, I couldn't process that request. Please try again.";
+      setMessages((prev) => {
+        const next = [...prev];
+        next[next.length - 1] = { role: "ai", content: message };
+        return next;
+      });
+    } finally {
+      setIsStreaming(false);
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -100,6 +135,18 @@ export default function AIAssistantPanel({ transactions }: Props) {
           from { opacity: 0; transform: translateY(8px); }
           to { opacity: 1; transform: translateY(0); }
         }
+        @keyframes typingBounce {
+          0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+          30% { opacity: 1; transform: translateY(-3px); }
+        }
+        .typing-dot {
+          width: 5px;
+          height: 5px;
+          border-radius: 50%;
+          background-color: currentColor;
+          display: inline-block;
+          animation: typingBounce 1.2s infinite ease-in-out;
+        }
       `}</style>
 
       {/* Header */}
@@ -120,7 +167,11 @@ export default function AIAssistantPanel({ transactions }: Props) {
         </div>
         <div className="flex items-center gap-1">
           <button
-            className="flex items-center justify-center w-7 h-7 rounded-lg transition-all"
+            onClick={startNewConversation}
+            disabled={isStreaming}
+            aria-label="New conversation"
+            title="New conversation"
+            className="flex items-center justify-center w-7 h-7 rounded-lg transition-all disabled:opacity-40"
             onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
             onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
           >
@@ -130,6 +181,9 @@ export default function AIAssistantPanel({ transactions }: Props) {
             </svg>
           </button>
           <button
+            onClick={close}
+            aria-label="Close assistant"
+            title="Close"
             className="flex items-center justify-center w-7 h-7 rounded-lg transition-all"
             onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
             onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
@@ -189,7 +243,13 @@ export default function AIAssistantPanel({ transactions }: Props) {
                       whiteSpace: "pre-line",
                     }}
                   >
-                    {msg.content}
+                    {msg.content || (
+                      <span className="inline-flex items-center gap-1" style={{ color: "var(--text-tertiary)" }}>
+                        <span className="typing-dot" style={{ animationDelay: "0s" }} />
+                        <span className="typing-dot" style={{ animationDelay: "0.15s" }} />
+                        <span className="typing-dot" style={{ animationDelay: "0.3s" }} />
+                      </span>
+                    )}
                   </div>
 
                   {/* Option buttons */}
@@ -257,19 +317,21 @@ export default function AIAssistantPanel({ transactions }: Props) {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Ask about your transactions..."
-            className="flex-1 bg-transparent outline-none"
+            disabled={isStreaming}
+            placeholder={isStreaming ? "Thinking..." : "Ask about your transactions..."}
+            className="flex-1 bg-transparent outline-none disabled:opacity-60"
             style={{ fontSize: "12px", color: "var(--text-medium)" }}
           />
           <button
             onClick={() => sendMessage(input)}
+            disabled={isStreaming || !input.trim()}
             className="flex items-center justify-center shrink-0 transition-all"
             style={{
               width: "28px", height: "28px", borderRadius: "50%",
-              backgroundColor: input.trim() ? "#36B76B" : "var(--border-base)",
+              backgroundColor: input.trim() && !isStreaming ? "#36B76B" : "var(--border-base)",
             }}
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={input.trim() ? "#FFFFFF" : "#9CA3AF"} strokeWidth="2.5">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={input.trim() && !isStreaming ? "#FFFFFF" : "#9CA3AF"} strokeWidth="2.5">
               <line x1="22" y1="2" x2="11" y2="13" />
               <polygon points="22 2 15 22 11 13 2 9 22 2" />
             </svg>

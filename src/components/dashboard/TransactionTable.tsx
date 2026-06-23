@@ -1,16 +1,19 @@
 "use client";
 
+import { isCredit, type StatementType } from "@/lib/transactions";
 
 type Tx = {
   date?: string | null;
   post?: string | null;
   title: string;
   amount?: number | null;
+  type?: StatementType;
 };
 
 type SavedTransaction = {
   id: string;
   data: Tx[];
+  type?: StatementType;
   transaction_name: string;
   createdAt: string;
 };
@@ -24,13 +27,14 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
   // All flattened with source name
   type FlatTx = Tx & { source: string; sourceId: string };
   const allTxs: FlatTx[] = savedTransactions.flatMap((s) =>
-    s.data.map((t) => ({ ...t, source: s.transaction_name, sourceId: s.id }))
+    s.data.map((t) => ({ ...t, type: t.type ?? s.type, source: s.transaction_name, sourceId: s.id }))
   );
 
-  const getConversionRate = (amount: number | null | undefined): { label: string; color: string } => {
-    if (!amount) return { label: "—", color: "#9CA3AF" };
-    if (amount > 0) return { label: "Credit", color: "#36B76B" };
-    return { label: "Debit", color: "#F4A13A" };
+  const getConversionRate = (tx: FlatTx): { label: string; color: string } => {
+    if (tx.amount == null) return { label: "—", color: "#9CA3AF" };
+    return isCredit(tx.amount, tx.type)
+      ? { label: "Credit", color: "#36B76B" }
+      : { label: "Debit", color: "#F4A13A" };
   };
 
   return (
@@ -94,7 +98,8 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
             </thead>
             <tbody>
               {allTxs.slice(0, 50).map((tx, i) => {
-                const { label: typeLabel, color: typeColor } = getConversionRate(tx.amount);
+                const { label: typeLabel, color: typeColor } = getConversionRate(tx);
+                const credit = isCredit(tx.amount, tx.type);
                 return (
                   <tr
                     key={i}
@@ -150,11 +155,11 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
                         style={{
                           fontSize: "12px",
                           fontWeight: 600,
-                          color: tx.amount && tx.amount > 0 ? "#36B76B" : tx.amount && tx.amount < 0 ? "#EF4444" : "#9CA3AF",
+                          color: typeof tx.amount === "number" ? (credit ? "#36B76B" : "#EF4444") : "#9CA3AF",
                         }}
                       >
                         {typeof tx.amount === "number"
-                          ? `${tx.amount > 0 ? "+" : ""}$${Math.abs(tx.amount).toFixed(2)}`
+                          ? `${credit ? "+" : "-"}$${Math.abs(tx.amount).toFixed(2)}`
                           : "—"}
                       </span>
                     </td>
