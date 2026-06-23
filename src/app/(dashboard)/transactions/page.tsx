@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { useSession } from "@/lib/auth-client";
+import { incomeOf, spendOf, isCredit, type StatementType } from "@/lib/transactions";
 
 type Tx = {
   _id: string;
@@ -9,11 +10,13 @@ type Tx = {
   post?: string | null;
   title: string;
   amount?: number | null;
+  type?: StatementType;
 };
 
 type SavedTransaction = {
   id: string;
   data: Tx[];
+  type?: StatementType;
   transaction_name: string;
   createdAt: string;
 };
@@ -46,7 +49,7 @@ export default function TransactionsPage() {
   }, [session]);
 
   const allTxs: FlatTx[] = useMemo(
-    () => savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, source: s.transaction_name }))),
+    () => savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type, source: s.transaction_name }))),
     [savedTransactions]
   );
 
@@ -58,8 +61,8 @@ export default function TransactionsPage() {
         (tx.date ?? "").includes(search);
       const matchesFilter =
         filter === "all" ||
-        (filter === "credit" && tx.amount && tx.amount > 0) ||
-        (filter === "debit" && tx.amount && tx.amount < 0);
+        (filter === "credit" && isCredit(tx.amount, tx.type)) ||
+        (filter === "debit" && tx.amount != null && !isCredit(tx.amount, tx.type));
       return matchesSearch && matchesFilter;
     });
   }, [allTxs, search, filter]);
@@ -67,8 +70,8 @@ export default function TransactionsPage() {
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
   const paginated = filtered.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
 
-  const totalIncome = allTxs.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
-  const totalSpend = allTxs.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
+  const totalIncome = allTxs.reduce((s, t) => s + incomeOf(t.amount, t.type), 0);
+  const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount, t.type), 0);
 
   const handleDeleteTransaction = async () => {
     if (!deleteTarget) return;
@@ -241,10 +244,10 @@ export default function TransactionsPage() {
                   </thead>
                   <tbody>
                     {paginated.map((tx, i) => {
-                      const isCredit = tx.amount && tx.amount > 0;
-                      const typeLabel = isCredit ? "Credit" : "Debit";
-                      const typeColor = isCredit ? "#36B76B" : "#F4A13A";
-                      const typeBg = isCredit ? "#D4F1E0" : "rgba(244,161,58,0.12)";
+                      const credit = isCredit(tx.amount, tx.type);
+                      const typeLabel = credit ? "Credit" : "Debit";
+                      const typeColor = credit ? "#36B76B" : "#F4A13A";
+                      const typeBg = credit ? "#D4F1E0" : "rgba(244,161,58,0.12)";
 
                       return (
                         <tr
@@ -286,9 +289,9 @@ export default function TransactionsPage() {
                             </span>
                           </td>
                           <td className="px-5 py-3">
-                            <span style={{ fontSize: "12px", fontWeight: 600, color: tx.amount && tx.amount > 0 ? "#36B76B" : tx.amount && tx.amount < 0 ? "#EF4444" : "#9CA3AF" }}>
+                            <span style={{ fontSize: "12px", fontWeight: 600, color: typeof tx.amount === "number" ? (credit ? "#36B76B" : "#EF4444") : "#9CA3AF" }}>
                               {typeof tx.amount === "number"
-                                ? `${tx.amount > 0 ? "+" : ""}$${Math.abs(tx.amount).toFixed(2)}`
+                                ? `${credit ? "+" : "-"}$${Math.abs(tx.amount).toFixed(2)}`
                                 : "—"}
                             </span>
                           </td>

@@ -7,13 +7,14 @@ import MetricGrid from "@/components/dashboard/MetricGrid";
 import ActivityChart from "@/components/dashboard/ActivityChart";
 import PerformanceRow from "@/components/dashboard/PerformanceRow";
 import TransactionTable from "@/components/dashboard/TransactionTable";
-import AIAssistantPanel from "@/components/dashboard/AIAssistantPanel";
+import { incomeOf, spendOf, type StatementType } from "@/lib/transactions";
 
 type Tx = {
   date?: string | null;
   post?: string | null;
   title: string;
   amount?: number | null;
+  type?: StatementType;
   raw?: string;
 };
 
@@ -21,6 +22,7 @@ type SavedTransaction = {
   id: string;
   data: Tx[];
   user_id: string;
+  type?: StatementType;
   transaction_name: string;
   createdAt: string;
   updatedAt: string;
@@ -51,9 +53,9 @@ export default function Home() {
     fetchTransactions();
   }, [session]);
 
-  const allTxs = savedTransactions.flatMap((s) => s.data);
-  const totalSpend = allTxs.reduce((sum, t) => sum + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
-  const totalIncome = allTxs.reduce((sum, t) => sum + (t.amount && t.amount > 0 ? t.amount : 0), 0);
+  const allTxs = savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type })));
+  const totalSpend = allTxs.reduce((sum, t) => sum + spendOf(t.amount, t.type), 0);
+  const totalIncome = allTxs.reduce((sum, t) => sum + incomeOf(t.amount, t.type), 0);
   const txCount = allTxs.length;
 
   return (
@@ -67,8 +69,6 @@ export default function Home() {
           <TransactionTable savedTransactions={savedTransactions} loading={fetchingTransactions} />
         </div>
       </main>
-
-      <AIAssistantPanel transactions={allTxs} />
     </>
   );
 }

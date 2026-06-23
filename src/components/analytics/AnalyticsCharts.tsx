@@ -1,6 +1,7 @@
 "use client";
 
 import type { StatementGroup } from "@/services/transaction.service";
+import { incomeOf, spendOf, type StatementType } from "@/lib/transactions";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -8,6 +9,7 @@ type Tx = {
   date?: string | null;
   title: string;
   amount?: number | null;
+  type?: StatementType;
 };
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -49,24 +51,23 @@ function fmt(n: number): string {
 
 function buildDerivedData(statements: StatementGroup[]) {
   const allTxs: Tx[] = statements.flatMap((s) =>
-    s.data.map((d) => ({ date: d.date, title: d.title, amount: d.amount }))
+    s.data.map((d) => ({ date: d.date, title: d.title, amount: d.amount, type: d.type ?? s.type }))
   );
 
-  // Negative amounts = payments/credits (e.g. BILL PAYMENT - 6,830.60)
-  // Positive amounts = purchases/debits
-  const totalIncome = allTxs.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
-  const totalSpend = allTxs.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
+  const totalIncome = allTxs.reduce((s, t) => s + incomeOf(t.amount, t.type), 0);
+  const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount, t.type), 0);
 
-  // Category breakdown (purchases only)
+  // Category breakdown (spending only)
   const catMap: Record<string, number> = {};
   for (const tx of allTxs) {
-    if (!tx.amount || tx.amount < 0) continue;
+    const out = spendOf(tx.amount, tx.type);
+    if (out <= 0) continue;
     const cat = categorise(tx.title);
-    catMap[cat] = (catMap[cat] ?? 0) + tx.amount;
+    catMap[cat] = (catMap[cat] ?? 0) + out;
   }
   const categoryMap = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
 
-  // Monthly payments vs purchases
+  // Monthly income vs spend
   const income = new Array(12).fill(0);
   const spend = new Array(12).fill(0);
   for (const tx of allTxs) {
@@ -74,8 +75,8 @@ function buildDerivedData(statements: StatementGroup[]) {
     const d = new Date(tx.date);
     if (isNaN(d.getTime())) continue;
     const m = d.getMonth();
-    if (tx.amount < 0) income[m] += Math.abs(tx.amount);
-    else spend[m] += tx.amount;
+    income[m] += incomeOf(tx.amount, tx.type);
+    spend[m] += spendOf(tx.amount, tx.type);
   }
   const hasData = income.some((v) => v > 0) || spend.some((v) => v > 0);
   const monthlyData = hasData
@@ -179,8 +180,8 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         {/* Stat cards */}
         <div className="col-span-2 grid grid-cols-2 gap-4">
           {[
-            { label: "Total Payments", value: fmt(totalIncome), sub: `${allTxs.filter(t => t.amount && t.amount < 0).length} payments`, color: "#36B76B" },
-            { label: "Total Purchases", value: fmt(totalSpend), sub: `${allTxs.filter(t => t.amount && t.amount > 0).length} purchases`, color: "#F4A13A" },
+            { label: "Total Credits", value: fmt(totalIncome), sub: `${allTxs.filter(t => incomeOf(t.amount, t.type) > 0).length} credits`, color: "#36B76B" },
+            { label: "Total Debits", value: fmt(totalSpend), sub: `${allTxs.filter(t => spendOf(t.amount, t.type) > 0).length} debits`, color: "#F4A13A" },
             { label: "Credit Rate", value: `${savingsRate.toFixed(1)}%`, sub: "of total credits remaining", color: savingsRate >= 20 ? "#36B76B" : "#F4A13A" },
             { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6" },
           ].map((s) => (
