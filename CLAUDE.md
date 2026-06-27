@@ -20,11 +20,14 @@ Copy `.env.local` and populate these required variables:
 ```
 NEXT_PUBLIC_BASE_URL=http://localhost:3000
 MONGODB_URI=                # MongoDB Atlas connection string
+MONGODB_DB_NAME=            # Database name (defaults to 'credit-management'; prod uses 'spendwise-prod')
 GOOGLE_CLIENT_ID=           # Google OAuth client ID
 GOOGLE_CLIENT_SECRET=       # Google OAuth client secret
 BETTER_AUTH_SECRET=         # Random secret for session signing
 BETTER_AUTH_URL=http://localhost:3000
 RESEND_API_KEY=             # Resend API key for emails
+ANTHROPIC_API_KEY=          # Claude API key for the AI assistant
+ADMIN_EMAILS=               # Comma-separated allowlist for admin-only API routes
 ```
 
 ## Architecture
@@ -39,6 +42,15 @@ Better Auth handles Google OAuth end-to-end. The session is stored in MongoDB's 
 - Authenticated + onboarded → allow through
 
 The auth server is configured in [src/lib/auth.ts](src/lib/auth.ts), and the client helper in [src/lib/auth-client.ts](src/lib/auth-client.ts). The route handler at `src/app/api/auth/[...all]/route.ts` proxies all OAuth callbacks.
+
+### Authorization Convention (IMPORTANT)
+
+The middleware only checks *authentication* (is there a session). It does **not** do per-resource authorization. Any API route that reads or mutates data must enforce access itself using the helpers in [src/lib/authz.ts](src/lib/authz.ts):
+
+- `requireSession()` — for routes that act only on the caller's own data; scope all queries by `session.user.id`.
+- `requireAdmin()` — for routes that touch other users' data (e.g. `/api/user/list`, `/api/user/delete/[userId]`). Admins are defined by the `ADMIN_EMAILS` env var.
+
+Both return `{ ok: false, status, message }` on failure — return that as the HTTP response. **Never** trust a `userId` from the URL/body without an ownership or admin check, and never use `GET` for destructive actions.
 
 ### Database Models
 

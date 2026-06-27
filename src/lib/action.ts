@@ -1,19 +1,20 @@
 "use server";
 
-export const getData = async (url: string): Promise<any> => {
+export const getData = async (url: string): Promise<unknown> => {
     try {
         const response = await fetch(url);
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
-        const data = await response.json();    return response.data;
+        const data = await response.json();
+        return data;
     } catch (error) {
         console.error('Error fetching data:', error);
         throw error;
     }
 };
 
-export const sendData = async (url: string, data: any): Promise<any> => {
+export const sendData = async (url: string, data: unknown): Promise<unknown> => {
     try {
         const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL}${url}`, {
             method: "POST",

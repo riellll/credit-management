@@ -4,9 +4,7 @@ import AnalyticsCharts from "@/components/analytics/AnalyticsCharts";
 
 export default async function AnalyticsPage() {
   const statements = await getTransactions();
-console.log(statements[0].data, "statements in analytics page");
   if (statements === null) redirect("/login");
-  // console.log(statements[0].data);
   return (
     <main className="flex-1 overflow-y-auto">
       <div className="max-w-[900px] mx-auto px-6 py-6">

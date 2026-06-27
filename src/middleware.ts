@@ -15,6 +15,8 @@ export async function middleware(request: NextRequest) {
 
   // Public routes that don't require authentication
   const isPublicRoute = pathname.startsWith('/login') ||
+                        pathname.startsWith('/privacy') ||
+                        pathname.startsWith('/terms') ||
                         pathname.startsWith('/api/auth') ||
                         pathname.startsWith('/_next') ||
                         pathname.startsWith('/favicon.ico');

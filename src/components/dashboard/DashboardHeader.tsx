@@ -42,7 +42,7 @@ export default function DashboardHeader({ savedTransactions, setSavedTransaction
     try {
       const formData = new FormData();
       formData.append("file", file);
-      const res = await fetch("/api/pdf_extraction", { method: "POST", body: formData });
+      const res = await fetch("/api/upload", { method: "POST", body: formData });
       const data = await res.json();
       if (!res.ok) { setError(data?.error || "Failed to parse"); return; }
       if (Array.isArray(data.transactions)) {

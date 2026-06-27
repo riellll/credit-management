@@ -36,6 +36,10 @@ yarn-error.log*
 # vercel
 .vercel
 
+# claude code tooling state + local planning docs (not app code)
+memory/
+docs/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
