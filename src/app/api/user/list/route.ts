@@ -1,9 +1,15 @@
 import { NextResponse } from 'next/server';
 import connectDB from '@/lib/mongodb';
 import BetterAuthUser from '@/models/BetterAuthUser';
+import { requireAdmin } from '@/lib/authz';
 
 export async function GET() {
   try {
+    const authz = await requireAdmin();
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.message }, { status: authz.status });
+    }
+
     // Connect to MongoDB
     await connectDB();
 

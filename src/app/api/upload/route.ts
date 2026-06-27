@@ -1,13 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractText, parseTransactions } from '@/services/pdf.service';
+import { requireSession } from '@/lib/authz';
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export async function POST(request: NextRequest) {
   try {
+    const authz = await requireSession();
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.message }, { status: authz.status });
+    }
+
     const formData = await request.formData();
     const file = formData.get('file') as File | null;
 
     if (!file) {
       return NextResponse.json({ error: 'No file uploaded' }, { status: 400 });
+    }
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    if (!isPdf) {
+      return NextResponse.json({ error: 'Only PDF files are supported' }, { status: 415 });
+    }
+
+    if (file.size > MAX_UPLOAD_BYTES) {
+      return NextResponse.json(
+        { error: 'File is too large. Maximum size is 10 MB.' },
+        { status: 413 }
+      );
     }
 
     const text = await extractText(file);

@@ -35,7 +35,7 @@ export default function PDFUploadForm({ userId }: PDFUploadFormProps) {
     try {
       const formData = new FormData(e.currentTarget);
       console.log(formData, "file") // check if file is being appended correctly;
-      const res = await fetch("/api/pdf_extraction", {
+      const res = await fetch("/api/upload", {
         method: "POST",
         body: formData,
       });
@@ -64,7 +64,7 @@ export default function PDFUploadForm({ userId }: PDFUploadFormProps) {
     const header = ["date", "post", "title", "amount", "raw"];
     const rows = transactions.map(t =>
       header.map(h => {
-        const v = (t as any)[h];
+        const v = (t as Record<string, unknown>)[h];
         // escape double quotes
         return typeof v === "string" ? `"${v.replace(/"/g, '""')}"` : (v ?? "");
       }).join(",")

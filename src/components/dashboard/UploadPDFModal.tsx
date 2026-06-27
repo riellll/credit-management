@@ -42,7 +42,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
     try {
       const form = new FormData();
       form.append("file", file);
-      const res = await fetch("/api/pdf_extraction", { method: "POST", body: form });
+      const res = await fetch("/api/upload", { method: "POST", body: form });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Parse failed");
       setTransactions(json.transactions ?? []);
@@ -296,7 +296,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             </button>
           )}
 
-          {state === "parsed" && (
+          {(state === "parsed" || state === "saving") && (
             <button
               onClick={handleSave}
               disabled={isLoading}
