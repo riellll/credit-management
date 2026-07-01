@@ -19,6 +19,7 @@ type SavedTransaction = {
 
 export default function ReportsPage() {
   const { data: session } = useSession();
+  const userId = session?.user?.id;
   const [savedTransactions, setSavedTransactions] = useState<SavedTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -26,7 +27,7 @@ export default function ReportsPage() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (!session) return;
+    if (!userId) return;
     (async () => {
       try {
         const res = await fetch("/api/transactions");
@@ -39,7 +40,7 @@ export default function ReportsPage() {
         setLoading(false);
       }
     })();
-  }, [session]);
+  }, [userId]);
 
   const allTxs = useMemo(() => savedTransactions.flatMap((s) => s.data), [savedTransactions]);
   const grandIncome = allTxs.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);

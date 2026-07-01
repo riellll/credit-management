@@ -30,18 +30,18 @@ type SavedTransaction = {
 
 export default function Home() {
   const { data: session } = useSession();
+  const userId = session?.user?.id;
   const [savedTransactions, setSavedTransactions] = useState<SavedTransaction[]>([]);
   const [fetchingTransactions, setFetchingTransactions] = useState(false);
 
   useEffect(() => {
     const fetchTransactions = async () => {
-      if (!session) return;
+      if (!userId) return;
       setFetchingTransactions(true);
       try {
         const res = await fetch("/api/transactions");
         const data = await res.json();
         if (res.ok && data.success) {
-          console.log(data);
           setSavedTransactions(data.transactions);
         }
       } catch (err) {
@@ -51,7 +51,7 @@ export default function Home() {
       }
     };
     fetchTransactions();
-  }, [session]);
+  }, [userId]);
 
   const allTxs = savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type })));
   const totalSpend = allTxs.reduce((sum, t) => sum + spendOf(t.amount, t.type), 0);

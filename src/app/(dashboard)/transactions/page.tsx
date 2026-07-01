@@ -27,6 +27,7 @@ const ITEMS_PER_PAGE = 25;
 
 export default function TransactionsPage() {
   const { data: session } = useSession();
+  const userId = session?.user?.id;
   const [savedTransactions, setSavedTransactions] = useState<SavedTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -36,7 +37,7 @@ export default function TransactionsPage() {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    if (!session) return;
+    if (!userId) return;
     (async () => {
       try {
         const res = await fetch("/api/transactions");
@@ -46,7 +47,7 @@ export default function TransactionsPage() {
         setLoading(false);
       }
     })();
-  }, [session]);
+  }, [userId]);
 
   const allTxs: FlatTx[] = useMemo(
     () => savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type, source: s.transaction_name }))),
