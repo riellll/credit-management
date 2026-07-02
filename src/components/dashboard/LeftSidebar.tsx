@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useTheme } from "next-themes";
 import { signOut } from "@/lib/auth-client";
+import { useTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import UploadPDFModal from "./UploadPDFModal";
 
 type NavItem = {
@@ -104,16 +105,12 @@ interface Props {
   session: { user?: { name?: string; email?: string } };
 }
 
-async function exportTransactionsCSV() {
-  const res = await fetch("/api/transactions");
-  const json = await res.json();
-  if (!json.success) return;
+function exportTransactionsCSV(transactions: SavedTransaction[]) {
+  if (transactions.length === 0) return;
 
   const rows: string[][] = [["Statement", "Date", "Post Date", "Title", "Amount"]];
-  for (const tx of json.transactions) {
-    const items: { date?: string | null; post?: string | null; title: string; amount?: number | null }[] =
-      Array.isArray(tx.data) ? tx.data : [];
-    for (const item of items) {
+  for (const tx of transactions) {
+    for (const item of tx.data) {
       rows.push([
         tx.transaction_name ?? "",
         item.date ?? "",
@@ -139,6 +136,7 @@ export default function LeftSidebar({ session }: Props) {
   const { theme, setTheme } = useTheme();
   const darkMode = theme === 'dark';
   const [showUpload, setShowUpload] = useState(false);
+  const { data: transactions = [] } = useTransactions();
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
@@ -214,7 +212,7 @@ export default function LeftSidebar({ session }: Props) {
           {toolsNav.map((item) => (
             <button
               key={item.id}
-              onClick={item.id === "upload" ? () => setShowUpload(true) : exportTransactionsCSV}
+              onClick={item.id === "upload" ? () => setShowUpload(true) : () => exportTransactionsCSV(transactions)}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
               style={{ fontSize: "13px", fontWeight: 400, color: "var(--text-secondary)", backgroundColor: "transparent" }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}

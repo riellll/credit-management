@@ -1,81 +1,68 @@
 "use client";
 
 import { useState, useRef } from "react";
-
-type Tx = {
-  date?: string | null;
-  post?: string | null;
-  title: string;
-  amount?: number | null;
-  raw?: string;
-};
-
-type SavedTransaction = {
-  id: string;
-  data: Tx[];
-  user_id: string;
-  transaction_name: string;
-  createdAt: string;
-  updatedAt: string;
-};
+import { useRouter } from "next/navigation";
+import { useMutation } from "@tanstack/react-query";
+import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 
 interface Props {
-  savedTransactions: SavedTransaction[];
-  setSavedTransactions: (txs: SavedTransaction[]) => void;
   session: { user?: { id?: string; name?: string; email?: string } };
 }
 
-export default function DashboardHeader({ savedTransactions, setSavedTransactions, session }: Props) {
-  const [uploading, setUploading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [parsedTxs, setParsedTxs] = useState<Tx[]>([]);
+export default function DashboardHeader({ session }: Props) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const userId = session?.user?.id;
+  const { data: savedTransactions = [] } = useTransactions();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setError(null);
-    setSuccess(null);
-    setUploading(true);
-    try {
+  const uploadMutation = useMutation({
+    mutationFn: async (file: File) => {
       const formData = new FormData();
       formData.append("file", file);
       const res = await fetch("/api/upload", { method: "POST", body: formData });
       const data = await res.json();
-      if (!res.ok) { setError(data?.error || "Failed to parse"); return; }
-      if (Array.isArray(data.transactions)) {
-        setParsedTxs(data.transactions);
-        // auto-save
-        setSaving(true);
-        const saveRes = await fetch("/api/transactions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            transactions: data.transactions,
-            user_id: session?.user?.id,
-            statement_type: data.statementType ?? "debit",
-          }),
-        });
-        const saveData = await saveRes.json();
-        if (saveRes.ok) {
-          setSuccess(`Saved as "${saveData.transaction.transaction_name}"`);
-          const listRes = await fetch("/api/transactions");
-          const listData = await listRes.json();
-          if (listRes.ok && listData.success) setSavedTransactions(listData.transactions);
-        } else {
-          setError(saveData?.error || "Save failed");
-        }
-        setSaving(false);
-      }
-    } catch (err) {
+      if (!res.ok) throw new Error(data?.error || "Failed to parse");
+      if (!Array.isArray(data.transactions)) throw new Error("No transactions found");
+
+      const saveRes = await fetch("/api/transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transactions: data.transactions,
+          user_id: userId,
+          statement_type: data.statementType ?? "debit",
+        }),
+      });
+      const saveData = await saveRes.json();
+      if (!saveRes.ok) throw new Error(saveData?.error || "Save failed");
+      return saveData.transaction.transaction_name as string;
+    },
+    onSuccess: async (name) => {
+      setError(null);
+      setSuccess(`Saved as "${name}"`);
+      await invalidateTransactions(queryClient, userId);
+      router.refresh(); // keep the analytics server component in sync
+    },
+    onError: (err) => {
+      setSuccess(null);
       setError((err as Error).message);
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    }
+    },
+  });
+
+  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    uploadMutation.mutate(file, {
+      onSettled: () => {
+        if (fileInputRef.current) fileInputRef.current.value = "";
+      },
+    });
   };
+
+  const busy = uploadMutation.isPending;
 
   const handleExport = () => {
     const allTxs = savedTransactions.flatMap((s) => s.data);
@@ -151,14 +138,14 @@ export default function DashboardHeader({ savedTransactions, setSavedTransaction
               <polyline points="17 8 12 3 7 8" />
               <line x1="12" y1="3" x2="12" y2="15" />
             </svg>
-            {uploading || saving ? "Processing..." : "Upload PDF"}
+            {busy ? "Processing..." : "Upload PDF"}
             <input
               ref={fileInputRef}
               type="file"
               accept="application/pdf"
               className="hidden"
               onChange={handleUpload}
-              disabled={uploading || saving}
+              disabled={busy}
             />
           </label>
 
