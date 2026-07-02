@@ -1,46 +1,28 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { useMutation } from "@tanstack/react-query";
+import { useTransactions, useQueryClient, invalidateTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
 
-type Tx = {
-  date?: string | null;
-  post?: string | null;
-  title: string;
-  amount?: number | null;
-};
-
-type SavedTransaction = {
-  id: string;
-  data: Tx[];
-  transaction_name: string;
-  createdAt: string;
-};
-
 export default function ReportsPage() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const { data: session } = useSession();
   const userId = session?.user?.id;
-  const [savedTransactions, setSavedTransactions] = useState<SavedTransaction[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: savedTransactions = [], isLoading: loading } = useTransactions();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SavedTransaction | null>(null);
-  const [deleting, setDeleting] = useState(false);
 
+  // Auto-expand the first statement once, on initial load.
+  const autoExpandedRef = useRef(false);
   useEffect(() => {
-    if (!userId) return;
-    (async () => {
-      try {
-        const res = await fetch("/api/transactions");
-        const data = await res.json();
-        if (res.ok && data.success) {
-          setSavedTransactions(data.transactions);
-          if (data.transactions.length > 0) setExpanded(data.transactions[0].id);
-        }
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [userId]);
+    if (!autoExpandedRef.current && savedTransactions.length > 0) {
+      autoExpandedRef.current = true;
+      setExpanded(savedTransactions[0].id);
+    }
+  }, [savedTransactions]);
 
   const allTxs = useMemo(() => savedTransactions.flatMap((s) => s.data), [savedTransactions]);
   const grandIncome = allTxs.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
@@ -67,23 +49,28 @@ export default function ReportsPage() {
     URL.revokeObjectURL(url);
   };
 
-  const handleDeleteStatement = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
+  const deleteMutation = useMutation({
+    mutationFn: async (statementId: string) => {
       const res = await fetch("/api/transactions", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "statement", statement_id: deleteTarget.id }),
+        body: JSON.stringify({ type: "statement", statement_id: statementId }),
       });
-      if (res.ok) {
-        setSavedTransactions((prev) => prev.filter((s) => s.id !== deleteTarget.id));
-        if (expanded === deleteTarget.id) setExpanded(null);
-      }
-    } finally {
-      setDeleting(false);
-      setDeleteTarget(null);
-    }
+      if (!res.ok) throw new Error("Failed to delete statement");
+    },
+    onSuccess: async (_data, statementId) => {
+      if (expanded === statementId) setExpanded(null);
+      await invalidateTransactions(queryClient, userId);
+      router.refresh(); // keep the analytics server component in sync
+    },
+    onSettled: () => setDeleteTarget(null),
+  });
+
+  const deleting = deleteMutation.isPending;
+
+  const handleDeleteStatement = () => {
+    if (!deleteTarget) return;
+    deleteMutation.mutate(deleteTarget.id);
   };
 
   const handleExportAll = () => {

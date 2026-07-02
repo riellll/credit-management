@@ -6,6 +6,7 @@ import LeftSidebar from "@/components/dashboard/LeftSidebar";
 import AIAssistantPanel from "@/components/dashboard/AIAssistantPanel";
 import AIChatBubble from "@/components/dashboard/ai/AIChatBubble";
 import { AIChatProvider } from "@/components/dashboard/ai/AIChatContext";
+import QueryProvider from "@/components/providers/QueryProvider";
 
 interface Props {
   children: React.ReactNode;
@@ -30,16 +31,18 @@ export default function DashboardLayout({ children }: Props) {
   }
 
   return (
-    <AIChatProvider>
-      <div
-        className="flex h-screen overflow-hidden"
-        style={{ backgroundColor: "var(--surface-subtle)", fontFamily: "var(--font-inter), Inter, sans-serif" }}
-      >
-        <LeftSidebar session={session} />
-        {children}
-        <AIAssistantPanel />
-      </div>
-      <AIChatBubble />
-    </AIChatProvider>
+    <QueryProvider>
+      <AIChatProvider>
+        <div
+          className="flex h-screen overflow-hidden"
+          style={{ backgroundColor: "var(--surface-subtle)", fontFamily: "var(--font-inter), Inter, sans-serif" }}
+        >
+          <LeftSidebar session={session} />
+          {children}
+          <AIAssistantPanel />
+        </div>
+        <AIChatBubble />
+      </AIChatProvider>
+    </QueryProvider>
   );
 }

@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
+import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 
 type ParsedTx = {
   date?: string | null;
@@ -19,6 +21,8 @@ interface Props {
 
 export default function UploadPDFModal({ onClose, onSaved }: Props) {
   const { data: sessionData } = useSession();
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [state, setState] = useState<UploadState>("idle");
@@ -72,6 +76,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Save failed");
       setState("saved");
+      await invalidateTransactions(queryClient, sessionData.user.id);
+      router.refresh(); // keep the analytics server component in sync
       onSaved?.();
     } catch (err) {
       setErrorMsg((err as Error).message);

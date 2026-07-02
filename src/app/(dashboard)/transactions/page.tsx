@@ -1,6 +1,9 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import { useMutation } from "@tanstack/react-query";
+import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
 import { incomeOf, spendOf, isCredit, type StatementType } from "@/lib/transactions";
 
@@ -13,41 +16,20 @@ type Tx = {
   type?: StatementType;
 };
 
-type SavedTransaction = {
-  id: string;
-  data: Tx[];
-  type?: StatementType;
-  transaction_name: string;
-  createdAt: string;
-};
-
 type FlatTx = Tx & { source: string };
 
 const ITEMS_PER_PAGE = 25;
 
 export default function TransactionsPage() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const { data: session } = useSession();
   const userId = session?.user?.id;
-  const [savedTransactions, setSavedTransactions] = useState<SavedTransaction[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { data: savedTransactions = [], isLoading: loading } = useTransactions();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "credit" | "debit">("all");
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<FlatTx | null>(null);
-  const [deleting, setDeleting] = useState(false);
-
-  useEffect(() => {
-    if (!userId) return;
-    (async () => {
-      try {
-        const res = await fetch("/api/transactions");
-        const data = await res.json();
-        if (res.ok && data.success) setSavedTransactions(data.transactions);
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [userId]);
 
   const allTxs: FlatTx[] = useMemo(
     () => savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type, source: s.transaction_name }))),
@@ -74,24 +56,27 @@ export default function TransactionsPage() {
   const totalIncome = allTxs.reduce((s, t) => s + incomeOf(t.amount, t.type), 0);
   const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount, t.type), 0);
 
-  const handleDeleteTransaction = async () => {
-    if (!deleteTarget) return;
-    setDeleting(true);
-    try {
+  const deleteMutation = useMutation({
+    mutationFn: async (transactionId: string) => {
       const res = await fetch("/api/transactions", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "transaction", transaction_id: deleteTarget._id }),
+        body: JSON.stringify({ type: "transaction", transaction_id: transactionId }),
       });
-      if (res.ok) {
-        setSavedTransactions((prev) =>
-          prev.map((s) => ({ ...s, data: s.data.filter((t) => t._id !== deleteTarget._id) }))
-        );
-      }
-    } finally {
-      setDeleting(false);
-      setDeleteTarget(null);
-    }
+      if (!res.ok) throw new Error("Failed to delete transaction");
+    },
+    onSuccess: async () => {
+      await invalidateTransactions(queryClient, userId);
+      router.refresh(); // keep the analytics server component in sync
+    },
+    onSettled: () => setDeleteTarget(null),
+  });
+
+  const deleting = deleteMutation.isPending;
+
+  const handleDeleteTransaction = () => {
+    if (!deleteTarget) return;
+    deleteMutation.mutate(deleteTarget._id);
   };
 
   const fmt = (n: number) => {
