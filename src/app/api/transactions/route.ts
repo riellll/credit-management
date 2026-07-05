@@ -1,25 +1,29 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { headers } from 'next/headers';
+import { requireSession } from '@/lib/authz';
 import { createTransactions, getTransactionsByUser, deleteStatement, deleteTransaction } from '@/services/transaction.service';
 
 export async function POST(request: NextRequest) {
   try {
+    // Always write to the caller's own account. The user id comes from the
+    // session, never from the request body, to prevent cross-tenant writes.
+    const authz = await requireSession();
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.message }, { status: authz.status });
+    }
+
     const body = await request.json();
-    const { transactions, user_id, transaction_name, statement_type } = body;
+    const { transactions, transaction_name, statement_type } = body;
 
     if (!transactions || !Array.isArray(transactions)) {
       return NextResponse.json({ error: 'Invalid transactions data' }, { status: 400 });
     }
 
-    if (!user_id) {
-      return NextResponse.json({ error: 'User ID is required' }, { status: 400 });
-    }
-
     const statementName =
       transaction_name || `Statement_${new Date().toISOString().split('T')[0]}`;
 
-    const result = await createTransactions(transactions, user_id, statementName, statement_type ?? "debit");
+    const result = await createTransactions(transactions, authz.session.user.id, statementName, statement_type ?? "debit");
 
     return NextResponse.json(
       { success: true, message: 'Transaction saved successfully', transaction: result },

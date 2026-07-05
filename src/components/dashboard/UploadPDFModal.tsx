@@ -68,7 +68,6 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           transactions,
-          user_id: sessionData.user.id,
           transaction_name: statementName || undefined,
           statement_type: statementType,
         }),

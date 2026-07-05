@@ -32,7 +32,6 @@ export default function DashboardHeader({ session }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           transactions: data.transactions,
-          user_id: userId,
           statement_type: data.statementType ?? "debit",
         }),
       });
