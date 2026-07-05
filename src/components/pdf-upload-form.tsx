@@ -12,11 +12,7 @@ type Tx = {
   raw?: string;
 };
 
-interface PDFUploadFormProps {
-  userId: string;
-}
-
-export default function PDFUploadForm({ userId }: PDFUploadFormProps) {
+export default function PDFUploadForm() {
   const [pdfText, setPdfText] = useState<string>("");
   const [transactions, setTransactions] = useState<Tx[]>([]);
   const [statementType, setStatementType] = useState<"credit_card" | "debit">("debit");
@@ -94,7 +90,6 @@ export default function PDFUploadForm({ userId }: PDFUploadFormProps) {
         },
         body: JSON.stringify({
           transactions,
-          user_id: userId,
           statement_type: statementType,
         }),
       });
