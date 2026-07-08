@@ -1,0 +1,303 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useSession } from "@/lib/auth-client";
+import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
+
+type TxType = "debit" | "credit_card";
+
+type Row = {
+  date: string;
+  description: string;
+  amount: string;
+  type: TxType;
+};
+
+type SaveState = "idle" | "saving" | "saved" | "error";
+
+interface Props {
+  onClose: () => void;
+  onSaved?: () => void;
+}
+
+function emptyRow(): Row {
+  return {
+    date: new Date().toISOString().split("T")[0],
+    description: "",
+    amount: "",
+    type: "debit",
+  };
+}
+
+const inputStyle: React.CSSProperties = {
+  width: "100%",
+  padding: "8px 10px",
+  fontSize: "13px",
+  border: "1px solid var(--border-base)",
+  borderRadius: "8px",
+  outline: "none",
+  color: "var(--text-primary)",
+  backgroundColor: "var(--surface)",
+};
+
+export default function AddTransactionsModal({ onClose, onSaved }: Props) {
+  const { data: sessionData } = useSession();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [rows, setRows] = useState<Row[]>([emptyRow()]);
+  const [state, setState] = useState<SaveState>("idle");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  function updateRow(index: number, patch: Partial<Row>) {
+    setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+    if (state !== "idle") setState("idle");
+  }
+
+  function addRow() {
+    setRows((prev) => [...prev, emptyRow()]);
+  }
+
+  function removeRow(index: number) {
+    setRows((prev) => (prev.length === 1 ? prev : prev.filter((_, i) => i !== index)));
+  }
+
+  const validRows = rows.filter(
+    (r) => r.date && r.description.trim() && r.amount.trim() && Number.isFinite(Number(r.amount))
+  );
+  const canSave = validRows.length === rows.length && rows.length > 0 && state !== "saving";
+
+  async function handleSave() {
+    if (!canSave || !sessionData?.user?.id) return;
+    setState("saving");
+    setErrorMsg("");
+    try {
+      const payload = rows.map((r) => ({
+        date: r.date,
+        description: r.description.trim(),
+        amount: Number(r.amount),
+        type: r.type,
+      }));
+      const res = await fetch("/api/transactions/manual", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transactions: payload }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Save failed");
+      setState("saved");
+      await invalidateTransactions(queryClient, sessionData.user.id);
+      router.refresh(); // keep the analytics server component in sync
+      onSaved?.();
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+      setState("error");
+    }
+  }
+
+  return (
+    /* Backdrop */
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center"
+      style={{ backgroundColor: "rgba(0,0,0,0.4)" }}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      {/* Modal */}
+      <div
+        className="relative flex flex-col"
+        style={{
+          width: "640px",
+          maxHeight: "84vh",
+          backgroundColor: "var(--surface)",
+          borderRadius: "16px",
+          boxShadow: "0 24px 64px rgba(0,0,0,0.18)",
+          overflow: "hidden",
+        }}
+      >
+        {/* Header */}
+        <div
+          className="flex items-center justify-between px-6 py-5 shrink-0"
+          style={{ borderBottom: "1px solid var(--border-base)" }}
+        >
+          <div className="flex items-center gap-3">
+            <div
+              className="flex items-center justify-center"
+              style={{ width: "36px", height: "36px", borderRadius: "10px", backgroundColor: "rgba(54,183,107,0.1)" }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#36B76B" strokeWidth="2">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </div>
+            <div>
+              <p style={{ fontSize: "15px", fontWeight: 600, color: "var(--text-primary)" }}>Add Transactions Manually</p>
+              <p style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>Entries are grouped by date into statements</p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            style={{ color: "var(--text-tertiary)", background: "none", border: "none", cursor: "pointer", padding: "4px" }}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          {/* Column labels */}
+          <div
+            className="flex items-center gap-2 px-1 mb-2"
+            style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.04em" }}
+          >
+            <span style={{ width: "130px" }}>Date</span>
+            <span style={{ flex: 1 }}>Description</span>
+            <span style={{ width: "110px" }}>Amount</span>
+            <span style={{ width: "120px" }}>Type</span>
+            <span style={{ width: "28px" }} />
+          </div>
+
+          {/* Rows */}
+          <div className="flex flex-col gap-2">
+            {rows.map((row, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <input
+                  type="date"
+                  value={row.date}
+                  onChange={(e) => updateRow(i, { date: e.target.value })}
+                  style={{ ...inputStyle, width: "130px" }}
+                />
+                <input
+                  type="text"
+                  placeholder="e.g. Groceries"
+                  value={row.description}
+                  onChange={(e) => updateRow(i, { description: e.target.value })}
+                  style={{ ...inputStyle, flex: 1 }}
+                />
+                <input
+                  type="number"
+                  step="0.01"
+                  placeholder="0.00"
+                  value={row.amount}
+                  onChange={(e) => updateRow(i, { amount: e.target.value })}
+                  style={{ ...inputStyle, width: "110px" }}
+                />
+                <select
+                  value={row.type}
+                  onChange={(e) => updateRow(i, { type: e.target.value as TxType })}
+                  style={{ ...inputStyle, width: "120px", cursor: "pointer" }}
+                >
+                  <option value="debit">Debit</option>
+                  <option value="credit_card">Credit Card</option>
+                </select>
+                <button
+                  onClick={() => removeRow(i)}
+                  disabled={rows.length === 1}
+                  title="Remove row"
+                  style={{
+                    width: "28px",
+                    height: "28px",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    border: "1px solid var(--border-base)",
+                    borderRadius: "8px",
+                    background: "none",
+                    color: rows.length === 1 ? "var(--text-tertiary)" : "#EF4444",
+                    cursor: rows.length === 1 ? "not-allowed" : "pointer",
+                    opacity: rows.length === 1 ? 0.4 : 1,
+                  }}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* Add row */}
+          <button
+            onClick={addRow}
+            className="flex items-center gap-2 mt-3"
+            style={{
+              fontSize: "13px",
+              fontWeight: 500,
+              color: "#36B76B",
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              padding: "4px 2px",
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+            Add another transaction
+          </button>
+
+          {/* Error */}
+          {state === "error" && (
+            <p style={{ fontSize: "13px", color: "#EF4444", marginTop: "12px" }}>{errorMsg}</p>
+          )}
+
+          {/* Saved */}
+          {state === "saved" && (
+            <div className="flex items-center gap-2" style={{ fontSize: "13px", color: "#36B76B", marginTop: "12px" }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+              Transactions saved successfully!
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div
+          className="flex items-center justify-between gap-3 px-6 py-4 shrink-0"
+          style={{ borderTop: "1px solid var(--border-base)" }}
+        >
+          <span style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>
+            {rows.length} transaction{rows.length !== 1 ? "s" : ""}
+          </span>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={onClose}
+              style={{
+                padding: "8px 18px",
+                fontSize: "13px",
+                fontWeight: 500,
+                color: "var(--text-secondary)",
+                background: "none",
+                border: "1px solid var(--border-base)",
+                borderRadius: "8px",
+                cursor: "pointer",
+              }}
+            >
+              {state === "saved" ? "Close" : "Cancel"}
+            </button>
+            {state !== "saved" && (
+              <button
+                onClick={handleSave}
+                disabled={!canSave}
+                style={{
+                  padding: "8px 18px",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  color: "#FFFFFF",
+                  backgroundColor: !canSave ? "#9CA3AF" : "#36B76B",
+                  border: "none",
+                  borderRadius: "8px",
+                  cursor: !canSave ? "not-allowed" : "pointer",
+                }}
+              >
+                {state === "saving" ? "Saving…" : `Save ${rows.length} transaction${rows.length !== 1 ? "s" : ""}`}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -52,6 +52,58 @@ export async function createTransactions(
   return { id: statementId.toString(), transaction_name: statementName, count: docs.length };
 }
 
+export type ManualTxInput = {
+  date: string; // YYYY-MM-DD
+  amount: number;
+  description: string;
+  type: StatementType;
+};
+
+// Manual entries are grouped by their own date (+ type, since a statement group
+// carries a single type). Each distinct group becomes its own statement.
+export async function createManualTransactions(
+  rows: ManualTxInput[],
+  userId: string
+): Promise<{ id: string; transaction_name: string; count: number }[]> {
+  await connectDB();
+
+  const groups = new Map<string, { statementId: Types.ObjectId; name: string; rows: ManualTxInput[] }>();
+
+  for (const row of rows) {
+    const key = `${row.date}__${row.type}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        statementId: new Types.ObjectId(),
+        name: `Manual — ${row.date}`,
+        rows: [],
+      });
+    }
+    groups.get(key)!.rows.push(row);
+  }
+
+  const docs = [];
+  const result: { id: string; transaction_name: string; count: number }[] = [];
+
+  for (const group of groups.values()) {
+    for (const row of group.rows) {
+      docs.push({
+        user_id: userId,
+        date: new Date(row.date),
+        amount: row.amount,
+        description: row.description,
+        type: row.type,
+        statement_id: group.statementId,
+        statement_name: group.name,
+      });
+    }
+    result.push({ id: group.statementId.toString(), transaction_name: group.name, count: group.rows.length });
+  }
+
+  await Transaction.insertMany(docs);
+
+  return result;
+}
+
 export async function deleteStatement(statementId: string, userId: string): Promise<number> {
   await connectDB();
   const result = await Transaction.deleteMany({ statement_id: new Types.ObjectId(statementId), user_id: userId });
