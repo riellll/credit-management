@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
 import { incomeOf, spendOf, type StatementType } from "@/lib/transactions";
 
@@ -49,11 +50,13 @@ function fmt(n: number): string {
     : `$${n.toFixed(0)}`;
 }
 
-function buildDerivedData(statements: StatementGroup[]) {
-  const allTxs: Tx[] = statements.flatMap((s) =>
+function flattenTxs(statements: StatementGroup[]): Tx[] {
+  return statements.flatMap((s) =>
     s.data.map((d) => ({ date: d.date, title: d.title, amount: d.amount, type: d.type ?? s.type }))
   );
+}
 
+function buildDerivedData(allTxs: Tx[]) {
   const totalIncome = allTxs.reduce((s, t) => s + incomeOf(t.amount, t.type), 0);
   const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount, t.type), 0);
 
@@ -130,8 +133,42 @@ function RingChart({ spend, income }: { spend: number; income: number }) {
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 
+type PaymentView = "all" | "credit_card";
+type MonthFilter = number | "all";
+
 export default function AnalyticsCharts({ statements }: { statements: StatementGroup[] }) {
-  const { allTxs, totalIncome, totalSpend, categoryMap, monthlyData } = buildDerivedData(statements);
+  const [view, setView] = useState<PaymentView>("all");
+  const [month, setMonth] = useState<MonthFilter>("all");
+
+  const everyTx = useMemo(() => flattenTxs(statements), [statements]);
+
+  // Which months actually have transactions — drives the month selector options.
+  const monthsWithData = useMemo(() => {
+    const set = new Set<number>();
+    for (const tx of everyTx) {
+      if (!tx.date) continue;
+      const d = new Date(tx.date);
+      if (!isNaN(d.getTime())) set.add(d.getMonth());
+    }
+    return [...set].sort((a, b) => a - b);
+  }, [everyTx]);
+
+  const filteredTxs = useMemo(() => {
+    return everyTx.filter((tx) => {
+      if (view === "credit_card" && tx.type !== "credit_card") return false;
+      if (month !== "all") {
+        if (!tx.date) return false;
+        const d = new Date(tx.date);
+        if (isNaN(d.getTime()) || d.getMonth() !== month) return false;
+      }
+      return true;
+    });
+  }, [everyTx, view, month]);
+
+  const { allTxs, totalIncome, totalSpend, categoryMap, monthlyData } = useMemo(
+    () => buildDerivedData(filteredTxs),
+    [filteredTxs]
+  );
 
   const maxMonthly = Math.max(...monthlyData.income, ...monthlyData.spend, 1);
   const chartH = 140;
@@ -156,6 +193,73 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           from { stroke-dashoffset: 999; }
         }
       `}</style>
+
+      {/* Filter bar — scope every chart below by payment method + month */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 mb-5"
+        style={{ animation: "fadeInUp 0.5s ease-out both" }}
+      >
+        {/* Payment method segmented toggle */}
+        <div
+          className="flex items-center p-1 rounded-lg"
+          style={{ backgroundColor: "var(--surface-hover)", border: "1px solid var(--border-base)" }}
+        >
+          {([
+            { key: "all", label: "All spend" },
+            { key: "credit_card", label: "Credit card only" },
+          ] as const).map((opt) => {
+            const active = view === opt.key;
+            return (
+              <button
+                key={opt.key}
+                onClick={() => setView(opt.key)}
+                style={{
+                  padding: "6px 14px",
+                  fontSize: "12px",
+                  fontWeight: active ? 600 : 500,
+                  color: active ? "#FFFFFF" : "var(--text-secondary)",
+                  backgroundColor: active ? "#36B76B" : "transparent",
+                  border: "none",
+                  borderRadius: "7px",
+                  cursor: "pointer",
+                  transition: "all 0.15s",
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Month selector */}
+        <select
+          value={month === "all" ? "all" : String(month)}
+          onChange={(e) => setMonth(e.target.value === "all" ? "all" : Number(e.target.value))}
+          style={{
+            padding: "8px 30px 8px 12px",
+            fontSize: "12px",
+            fontWeight: 500,
+            color: "var(--text-primary)",
+            backgroundColor: "var(--surface)",
+            border: "1px solid var(--border-base)",
+            borderRadius: "8px",
+            outline: "none",
+            cursor: "pointer",
+            appearance: "none",
+            WebkitAppearance: "none",
+            MozAppearance: "none",
+            backgroundImage:
+              "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239CA3AF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>\")",
+            backgroundRepeat: "no-repeat",
+            backgroundPosition: "right 9px center",
+          }}
+        >
+          <option value="all">All months</option>
+          {monthsWithData.map((m) => (
+            <option key={m} value={m}>{MONTHS[m]}</option>
+          ))}
+        </select>
+      </div>
 
       {/* Top row: ring chart + key stats */}
       <div className="grid grid-cols-3 gap-4 mb-5" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>

@@ -13,11 +13,13 @@ export async function getTransactions(): Promise<StatementGroup[] | null> {
   if (!session) return null;
 
   const statements = await getTransactionsByUser(session.user.id);
-// console.log(statements, "fetched statements");
-// console.log(statements[0].data, "fetched statements");
-  // Filter out negative amounts (e.g. BILL PAYMENT on credit card statements)
+  // Drop credit-card BILL PAYMENTS only (negative amounts on card statements).
+  // Manual cash/debit expenses are stored as negative on purpose and must be
+  // kept — they are real spend, not payments to hide.
   return statements.map((s) => ({
     ...s,
-    data: s.data.filter((tx) => tx.amount === null || tx.amount >= 0),
+    data: s.data.filter(
+      (tx) => !(tx.type === "credit_card" && tx.amount != null && tx.amount < 0)
+    ),
   }));
 }

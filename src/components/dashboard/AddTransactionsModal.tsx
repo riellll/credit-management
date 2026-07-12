@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 
-type TxType = "debit" | "credit_card";
+type TxType = "debit" | "cash";
 
 type Row = {
   date: string;
@@ -39,6 +39,23 @@ const inputStyle: React.CSSProperties = {
   outline: "none",
   color: "var(--text-primary)",
   backgroundColor: "var(--surface)",
+};
+
+// Suppress the native dropdown arrow and draw our own chevron so the control
+// lines up with the other fields in both light and dark themes.
+const CHEVRON =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239CA3AF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>";
+
+const selectStyle: React.CSSProperties = {
+  ...inputStyle,
+  cursor: "pointer",
+  appearance: "none",
+  WebkitAppearance: "none",
+  MozAppearance: "none",
+  paddingRight: "30px",
+  backgroundImage: `url("${CHEVRON}")`,
+  backgroundRepeat: "no-repeat",
+  backgroundPosition: "right 9px center",
 };
 
 export default function AddTransactionsModal({ onClose, onSaved }: Props) {
@@ -131,7 +148,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
             </div>
             <div>
               <p style={{ fontSize: "15px", fontWeight: 600, color: "var(--text-primary)" }}>Add Transactions Manually</p>
-              <p style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>Entries are grouped by date into statements</p>
+              <p style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>Cash &amp; debit expenses — grouped by date</p>
             </div>
           </div>
           <button
@@ -186,10 +203,10 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                 <select
                   value={row.type}
                   onChange={(e) => updateRow(i, { type: e.target.value as TxType })}
-                  style={{ ...inputStyle, width: "120px", cursor: "pointer" }}
+                  style={{ ...selectStyle, width: "120px" }}
                 >
                   <option value="debit">Debit</option>
-                  <option value="credit_card">Credit Card</option>
+                  <option value="cash">Cash</option>
                 </select>
                 <button
                   onClick={() => removeRow(i)}
