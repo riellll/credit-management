@@ -7,6 +7,7 @@ import { useTheme } from "next-themes";
 import { signOut } from "@/lib/auth-client";
 import { useTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import UploadPDFModal from "./UploadPDFModal";
+import AddTransactionsModal from "./AddTransactionsModal";
 
 type NavItem = {
   id: string;
@@ -83,6 +84,16 @@ const toolsNav: ToolItem[] = [
     ),
   },
   {
+    id: "add-manual",
+    label: "Add Manually",
+    icon: (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <line x1="12" y1="5" x2="12" y2="19" />
+        <line x1="5" y1="12" x2="19" y2="12" />
+      </svg>
+    ),
+  },
+  {
     id: "export",
     label: "Export Data",
     icon: (
@@ -136,6 +147,7 @@ export default function LeftSidebar({ session }: Props) {
   const { theme, setTheme } = useTheme();
   const darkMode = theme === 'dark';
   const [showUpload, setShowUpload] = useState(false);
+  const [showAddManual, setShowAddManual] = useState(false);
   const { data: transactions = [] } = useTransactions();
 
   const isActive = (href: string) =>
@@ -212,7 +224,11 @@ export default function LeftSidebar({ session }: Props) {
           {toolsNav.map((item) => (
             <button
               key={item.id}
-              onClick={item.id === "upload" ? () => setShowUpload(true) : () => exportTransactionsCSV(transactions)}
+              onClick={() => {
+                if (item.id === "upload") setShowUpload(true);
+                else if (item.id === "add-manual") setShowAddManual(true);
+                else exportTransactionsCSV(transactions);
+              }}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
               style={{ fontSize: "13px", fontWeight: 400, color: "var(--text-secondary)", backgroundColor: "transparent" }}
               onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
@@ -327,6 +343,10 @@ export default function LeftSidebar({ session }: Props) {
 
       {showUpload && (
         <UploadPDFModal onClose={() => setShowUpload(false)} />
+      )}
+
+      {showAddManual && (
+        <AddTransactionsModal onClose={() => setShowAddManual(false)} />
       )}
     </aside>
   );

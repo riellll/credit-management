@@ -1,4 +1,4 @@
-export type StatementType = "credit_card" | "debit";
+export type StatementType = "credit_card" | "debit" | "cash";
 
 /**
  * Returns signed cash flow from the account holder's perspective:
@@ -10,6 +10,9 @@ export type StatementType = "credit_card" | "debit";
  * (money in) as negative, so their sign is inverted relative to the user's
  * actual cash flow — we flip it here so the rest of the app can treat
  * "positive = money in" uniformly.
+ *
+ * Manually-entered cash/debit transactions are always expenses and are stored
+ * as negative amounts, so they fall through the debit/cash branch as money out.
  */
 export function signedFlow(amount: number | null | undefined, type?: StatementType): number {
   if (!amount) return 0;

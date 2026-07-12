@@ -1,6 +1,8 @@
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
+import type { StatementType } from '@/lib/transactions';
 
-export type StatementType = "credit_card" | "debit";
+// Single source of truth for payment/statement types lives in @/lib/transactions.
+export type { StatementType };
 
 export type ParsedTransaction = {
   date?: string | null;

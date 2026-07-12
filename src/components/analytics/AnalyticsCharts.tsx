@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
 import { incomeOf, spendOf, type StatementType } from "@/lib/transactions";
 
@@ -49,11 +50,13 @@ function fmt(n: number): string {
     : `$${n.toFixed(0)}`;
 }
 
-function buildDerivedData(statements: StatementGroup[]) {
-  const allTxs: Tx[] = statements.flatMap((s) =>
+function flattenTxs(statements: StatementGroup[]): Tx[] {
+  return statements.flatMap((s) =>
     s.data.map((d) => ({ date: d.date, title: d.title, amount: d.amount, type: d.type ?? s.type }))
   );
+}
 
+function buildDerivedData(allTxs: Tx[]) {
   const totalIncome = allTxs.reduce((s, t) => s + incomeOf(t.amount, t.type), 0);
   const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount, t.type), 0);
 
@@ -128,10 +131,107 @@ function RingChart({ spend, income }: { spend: number; income: number }) {
   );
 }
 
+/** Small ⓘ affordance that reveals a short explanation on hover / focus / tap. */
+function InfoDot({ text, align = "right" }: { text: string; align?: "left" | "right" }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      style={{ position: "relative", display: "inline-flex" }}
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        aria-label="What is this?"
+        onClick={() => setOpen((v) => !v)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: "15px",
+          height: "15px",
+          padding: 0,
+          border: "none",
+          background: "none",
+          color: open ? "var(--text-secondary)" : "var(--text-tertiary)",
+          cursor: "pointer",
+        }}
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <circle cx="12" cy="12" r="10" />
+          <line x1="12" y1="16" x2="12" y2="12" />
+          <line x1="12" y1="8" x2="12.01" y2="8" />
+        </svg>
+      </button>
+      {open && (
+        <span
+          role="tooltip"
+          style={{
+            position: "absolute",
+            top: "calc(100% + 6px)",
+            [align]: 0,
+            width: "190px",
+            padding: "8px 10px",
+            fontSize: "11px",
+            fontWeight: 400,
+            lineHeight: 1.45,
+            color: "var(--text-secondary)",
+            backgroundColor: "var(--surface)",
+            border: "1px solid var(--border-base)",
+            borderRadius: "8px",
+            boxShadow: "0 8px 24px rgba(0,0,0,0.12)",
+            zIndex: 20,
+            textAlign: "left",
+            whiteSpace: "normal",
+          }}
+        >
+          {text}
+        </span>
+      )}
+    </span>
+  );
+}
+
 // ─── Main export ──────────────────────────────────────────────────────────────
 
+type PaymentView = "all" | "credit_card";
+type MonthFilter = number | "all";
+
 export default function AnalyticsCharts({ statements }: { statements: StatementGroup[] }) {
-  const { allTxs, totalIncome, totalSpend, categoryMap, monthlyData } = buildDerivedData(statements);
+  const [view, setView] = useState<PaymentView>("all");
+  const [month, setMonth] = useState<MonthFilter>("all");
+
+  const everyTx = useMemo(() => flattenTxs(statements), [statements]);
+
+  // Which months actually have transactions — drives the month selector options.
+  const monthsWithData = useMemo(() => {
+    const set = new Set<number>();
+    for (const tx of everyTx) {
+      if (!tx.date) continue;
+      const d = new Date(tx.date);
+      if (!isNaN(d.getTime())) set.add(d.getMonth());
+    }
+    return [...set].sort((a, b) => a - b);
+  }, [everyTx]);
+
+  const filteredTxs = useMemo(() => {
+    return everyTx.filter((tx) => {
+      if (view === "credit_card" && tx.type !== "credit_card") return false;
+      if (month !== "all") {
+        if (!tx.date) return false;
+        const d = new Date(tx.date);
+        if (isNaN(d.getTime()) || d.getMonth() !== month) return false;
+      }
+      return true;
+    });
+  }, [everyTx, view, month]);
+
+  const { allTxs, totalIncome, totalSpend, categoryMap, monthlyData } = useMemo(
+    () => buildDerivedData(filteredTxs),
+    [filteredTxs]
+  );
 
   const maxMonthly = Math.max(...monthlyData.income, ...monthlyData.spend, 1);
   const chartH = 140;
@@ -157,13 +257,83 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         }
       `}</style>
 
+      {/* Filter bar — scope every chart below by payment method + month */}
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 mb-5"
+        style={{ animation: "fadeInUp 0.5s ease-out both" }}
+      >
+        {/* Payment method segmented toggle */}
+        <div
+          className="flex items-center p-1 rounded-lg"
+          style={{ backgroundColor: "var(--surface-hover)", border: "1px solid var(--border-base)" }}
+        >
+          {([
+            { key: "all", label: "All spend" },
+            { key: "credit_card", label: "Credit card only" },
+          ] as const).map((opt) => {
+            const active = view === opt.key;
+            return (
+              <button
+                key={opt.key}
+                onClick={() => setView(opt.key)}
+                style={{
+                  padding: "6px 14px",
+                  fontSize: "12px",
+                  fontWeight: active ? 600 : 500,
+                  color: active ? "#FFFFFF" : "var(--text-secondary)",
+                  backgroundColor: active ? "#36B76B" : "transparent",
+                  border: "none",
+                  borderRadius: "7px",
+                  cursor: "pointer",
+                  transition: "all 0.15s",
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Month selector */}
+        <select
+          value={month === "all" ? "all" : String(month)}
+          onChange={(e) => setMonth(e.target.value === "all" ? "all" : Number(e.target.value))}
+          style={{
+            padding: "8px 30px 8px 12px",
+            fontSize: "12px",
+            fontWeight: 500,
+            color: "var(--text-primary)",
+            backgroundColor: "var(--surface)",
+            border: "1px solid var(--border-base)",
+            borderRadius: "8px",
+            outline: "none",
+            cursor: "pointer",
+            appearance: "none",
+            WebkitAppearance: "none",
+            MozAppearance: "none",
+            backgroundImage:
+              "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239CA3AF' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>\")",
+            backgroundRepeat: "no-repeat",
+            backgroundPosition: "right 9px center",
+          }}
+        >
+          <option value="all">All months</option>
+          {monthsWithData.map((m) => (
+            <option key={m} value={m}>{MONTHS[m]}</option>
+          ))}
+        </select>
+      </div>
+
       {/* Top row: ring chart + key stats */}
       <div className="grid grid-cols-3 gap-4 mb-5" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
         {/* Ring chart card */}
         <div
           className="p-5 rounded-xl flex flex-col items-center justify-center"
-          style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
+          style={{ position: "relative", backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
         >
+          <span style={{ position: "absolute", top: "12px", right: "12px" }}>
+            <InfoDot text="Money in minus money out. In this expense-only view it's essentially your total spend for the selected filters (shown negative)." />
+          </span>
           <RingChart spend={totalSpend} income={totalIncome} />
           <div className="flex items-center gap-4 mt-3">
             <div className="flex items-center gap-1.5">
@@ -180,17 +350,20 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         {/* Stat cards */}
         <div className="col-span-2 grid grid-cols-2 gap-4">
           {[
-            { label: "Total Credits", value: fmt(totalIncome), sub: `${allTxs.filter(t => incomeOf(t.amount, t.type) > 0).length} credits`, color: "#36B76B" },
-            { label: "Total Debits", value: fmt(totalSpend), sub: `${allTxs.filter(t => spendOf(t.amount, t.type) > 0).length} debits`, color: "#F4A13A" },
-            { label: "Credit Rate", value: `${savingsRate.toFixed(1)}%`, sub: "of total credits remaining", color: savingsRate >= 20 ? "#36B76B" : "#F4A13A" },
-            { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6" },
+            { label: "Total Credits", value: fmt(totalIncome), sub: `${allTxs.filter(t => incomeOf(t.amount, t.type) > 0).length} credits`, color: "#36B76B", info: "Money coming in — e.g. credit-card payments or refunds. Usually 0 here, since this app tracks expenses." },
+            { label: "Total Debits", value: fmt(totalSpend), sub: `${allTxs.filter(t => spendOf(t.amount, t.type) > 0).length} debits`, color: "#F4A13A", info: "Total money spent across the selected payment method and month." },
+            { label: "Credit Rate", value: `${savingsRate.toFixed(1)}%`, sub: "of total credits remaining", color: savingsRate >= 20 ? "#36B76B" : "#F4A13A", info: "Share of money-in left after spending: (credits − debits) ÷ credits. 0% when there's no income." },
+            { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6", info: "The category you spent the most on, with the amount that went to it." },
           ].map((s) => (
             <div
               key={s.label}
               className="p-4 rounded-xl"
               style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
             >
-              <p style={{ fontSize: "11px", fontWeight: 500, color: "var(--text-secondary)", marginBottom: "6px" }}>{s.label}</p>
+              <div className="flex items-center justify-between" style={{ marginBottom: "6px" }}>
+                <p style={{ fontSize: "11px", fontWeight: 500, color: "var(--text-secondary)" }}>{s.label}</p>
+                <InfoDot text={s.info} />
+              </div>
               <p style={{ fontSize: "20px", fontWeight: 700, color: s.color, letterSpacing: "-0.03em", lineHeight: 1 }}>{s.value}</p>
               <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "4px" }}>{s.sub}</p>
             </div>
