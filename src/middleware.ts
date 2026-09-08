@@ -14,10 +14,14 @@ export async function middleware(request: NextRequest) {
   });
 
   // Public routes that don't require authentication
+  // NOTE: /api/webhooks/* must stay public — PayMongo posts with no session, so
+  // requiring one here would redirect every delivery to /login. Those routes
+  // authenticate the caller by verifying the provider's request signature instead.
   const isPublicRoute = pathname.startsWith('/login') ||
                         pathname.startsWith('/privacy') ||
                         pathname.startsWith('/terms') ||
                         pathname.startsWith('/api/auth') ||
+                        pathname.startsWith('/api/webhooks') ||
                         pathname.startsWith('/_next') ||
                         pathname.startsWith('/favicon.ico');
 

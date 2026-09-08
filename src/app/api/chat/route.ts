@@ -80,7 +80,12 @@ export async function POST(request: NextRequest) {
     // Enforce per-user rate limits before spending any tokens.
     const quota = await consumeChatQuota(session.user.id);
     if (!quota.allowed) {
-      return NextResponse.json({ error: quota.message }, { status: 429 });
+      // `upgradable` tells the client whether a Pro upgrade would actually lift
+      // this limit, so it can offer the billing page instead of a dead end.
+      return NextResponse.json(
+        { error: quota.message, upgradable: quota.upgradable },
+        { status: 429 }
+      );
     }
 
     const transactions = await getTransactionsByUser(session.user.id);

@@ -1,12 +1,11 @@
 import connectDB from '@/lib/mongodb';
 import ChatUsage from '@/models/ChatUsage';
-
-export const DAILY_CHAT_LIMIT = 10;
-export const MONTHLY_CHAT_LIMIT = 100;
+import { getUserPlan } from '@/services/payment.service';
+import { CHAT_LIMITS, type PlanId } from '@/lib/plans';
 
 export type QuotaResult =
-  | { allowed: true; dailyRemaining: number; monthlyRemaining: number }
-  | { allowed: false; reason: 'daily' | 'monthly'; message: string };
+  | { allowed: true; plan: PlanId; dailyRemaining: number; monthlyRemaining: number }
+  | { allowed: false; plan: PlanId; reason: 'daily' | 'monthly'; message: string; upgradable: boolean };
 
 function periodKeys(now = new Date()): { dayKey: string; monthKey: string } {
   const yyyy = now.getUTCFullYear();
@@ -19,6 +18,11 @@ function periodKeys(now = new Date()): { dayKey: string; monthKey: string } {
  * Checks the user's current daily and monthly chat usage and, if within limits,
  * increments both counters. Returns whether the request is allowed.
  *
+ * Limits depend on the user's plan: free users get the base allowance, users who
+ * bought the one-time Pro upgrade get the higher one. Usage counters are shared
+ * across plans, so an upgrade mid-month immediately raises the ceiling on the
+ * counts already recorded rather than resetting them.
+ *
  * Check-then-increment (not atomic across the two reads) is acceptable here:
  * the worst case is a single extra message during a race, which the Anthropic
  * console spend cap still backstops.
@@ -27,27 +31,41 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
   await connectDB();
   const { dayKey, monthKey } = periodKeys();
 
-  const docs = await ChatUsage.find({
-    user_id: userId,
-    period: { $in: [dayKey, monthKey] },
-  }).lean();
+  const [plan, docs] = await Promise.all([
+    getUserPlan(userId),
+    ChatUsage.find({
+      user_id: userId,
+      period: { $in: [dayKey, monthKey] },
+    }).lean(),
+  ]);
+
+  const limits = CHAT_LIMITS[plan];
+  const canUpgrade = plan === 'free';
 
   const dayCount = docs.find((d) => d.period === dayKey)?.count ?? 0;
   const monthCount = docs.find((d) => d.period === monthKey)?.count ?? 0;
 
-  if (dayCount >= DAILY_CHAT_LIMIT) {
+  if (dayCount >= limits.daily) {
     return {
       allowed: false,
+      plan,
       reason: 'daily',
-      message: `You've reached your daily limit of ${DAILY_CHAT_LIMIT} AI messages. It resets at midnight UTC — check back tomorrow!`,
+      upgradable: canUpgrade,
+      message: canUpgrade
+        ? `You've reached your daily limit of ${limits.daily} AI messages. It resets at midnight UTC — or upgrade to Pro for ${CHAT_LIMITS.pro.daily} a day.`
+        : `You've reached your daily limit of ${limits.daily} AI messages. It resets at midnight UTC — check back tomorrow!`,
     };
   }
 
-  if (monthCount >= MONTHLY_CHAT_LIMIT) {
+  if (monthCount >= limits.monthly) {
     return {
       allowed: false,
+      plan,
       reason: 'monthly',
-      message: `You've reached your monthly limit of ${MONTHLY_CHAT_LIMIT} AI messages. It resets at the start of next month.`,
+      upgradable: canUpgrade,
+      message: canUpgrade
+        ? `You've reached your monthly limit of ${limits.monthly} AI messages. It resets at the start of next month — or upgrade to Pro for ${CHAT_LIMITS.pro.monthly} a month.`
+        : `You've reached your monthly limit of ${limits.monthly} AI messages. It resets at the start of next month.`,
     };
   }
 
@@ -58,7 +76,8 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
 
   return {
     allowed: true,
-    dailyRemaining: DAILY_CHAT_LIMIT - dayCount - 1,
-    monthlyRemaining: MONTHLY_CHAT_LIMIT - monthCount - 1,
+    plan,
+    dailyRemaining: limits.daily - dayCount - 1,
+    monthlyRemaining: limits.monthly - monthCount - 1,
   };
 }
