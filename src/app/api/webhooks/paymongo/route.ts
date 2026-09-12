@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyWebhookSignature } from '@/lib/paymongo';
-import { markCheckoutPaid } from '@/services/payment.service';
+import { markCheckoutPaid, markPaymentRefunded } from '@/services/payment.service';
 
 /**
  * PayMongo webhook receiver.
@@ -86,6 +86,24 @@ export async function POST(request: NextRequest) {
           updated
             ? `PayMongo webhook: marked ${checkoutSessionId} paid`
             : `PayMongo webhook: ${checkoutSessionId} already settled, ignoring redelivery`
+        );
+        break;
+      }
+
+      case 'payment.refunded': {
+        // The resource here is the Payment itself, not a checkout session —
+        // its id is what markCheckoutPaid stored as payment_id earlier.
+        const refundedPaymentId = resource?.id;
+        if (!refundedPaymentId) {
+          console.error('PayMongo webhook: refunded event missing payment id', eventId);
+          return NextResponse.json({ error: 'Missing resource id' }, { status: 400 });
+        }
+
+        const revoked = await markPaymentRefunded(refundedPaymentId);
+        console.log(
+          revoked
+            ? `PayMongo webhook: revoked Pro for refunded payment ${refundedPaymentId}`
+            : `PayMongo webhook: ${refundedPaymentId} not found or already settled, ignoring`
         );
         break;
       }

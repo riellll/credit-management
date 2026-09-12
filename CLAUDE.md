@@ -26,8 +26,13 @@ GOOGLE_CLIENT_SECRET=       # Google OAuth client secret
 BETTER_AUTH_SECRET=         # Random secret for session signing
 BETTER_AUTH_URL=http://localhost:3000
 RESEND_API_KEY=             # Resend API key for emails
+RESEND_FROM_EMAIL=          # Sender address for billing reminder emails (defaults to a placeholder)
 ANTHROPIC_API_KEY=          # Claude API key for the AI assistant
 ADMIN_EMAILS=               # Comma-separated allowlist for admin-only API routes
+PAYMONGO_SECRET_KEY=        # PayMongo secret key (sk_test_... / sk_live_...)
+PAYMONGO_WEBHOOK_SECRET=    # Verifies the Paymongo-Signature header on /api/webhooks/paymongo
+PAYMONGO_PRO_PRICE_CENTAVOS=# Optional override for the Pro price, default 49900 (₱499.00)
+CRON_SECRET=                # Shared secret Vercel Cron sends as `Authorization: Bearer` to /api/cron/*
 ```
 
 ## Architecture

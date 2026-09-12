@@ -151,61 +151,72 @@ function BillingContent() {
                 </li>
               </ul>
 
-              {isPro && billing.paidAt && (
+              {isPro && billing.expiresAt && (
                 <p className="mt-4" style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                  Purchased {new Date(billing.paidAt).toLocaleDateString()}
+                  Active until {new Date(billing.expiresAt).toLocaleDateString()}
+                </p>
+              )}
+              {!isPro && billing.expiresAt && new Date(billing.expiresAt) <= new Date() && (
+                <p className="mt-4" style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
+                  Pro expired {new Date(billing.expiresAt).toLocaleDateString()} — renew anytime to pick back up.
                 </p>
               )}
             </div>
 
-            {/* Upgrade */}
-            {!isPro && (
-              <div className="rounded-xl p-5" style={{ backgroundColor: "var(--surface)", border: "1px solid #36B76B" }}>
-                <span style={{ fontSize: "13px", color: "var(--text-secondary)" }}>Upgrade</span>
-                <p className="mt-1" style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)" }}>
-                  {billing.planName}
-                </p>
-                <p className="mt-1" style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
-                  <span style={{ fontSize: "24px", fontWeight: 700, color: "var(--text-primary)" }}>
-                    {formatCentavos(billing.amount, billing.currency)}
-                  </span>
-                  {" once — no subscription"}
-                </p>
+            {/* Upgrade / renew — always available, since Pro is a time-boxed pass rather than a lifetime purchase */}
+            <div className="rounded-xl p-5" style={{ backgroundColor: "var(--surface)", border: "1px solid #36B76B" }}>
+              <span style={{ fontSize: "13px", color: "var(--text-secondary)" }}>{isPro ? "Extend" : "Upgrade"}</span>
+              <p className="mt-1" style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)" }}>
+                {billing.planName}
+              </p>
+              <p className="mt-1" style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
+                <span style={{ fontSize: "24px", fontWeight: 700, color: "var(--text-primary)" }}>
+                  {formatCentavos(billing.amount, billing.currency)}
+                </span>
+                {" / 365 days — no auto-renewal"}
+              </p>
 
-                <ul className="mt-4 space-y-2">
+              <ul className="mt-4 space-y-2">
+                {isPro ? (
                   <li style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
-                    {billing.proLimits.daily} AI messages per day
-                    <span style={{ color: "#36B76B" }}>{` (up from ${billing.freeLimits.daily})`}</span>
+                    Adds 365 more days on top of your remaining time — nothing is lost by renewing early
                   </li>
-                  <li style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
-                    {billing.proLimits.monthly} AI messages per month
-                    <span style={{ color: "#36B76B" }}>{` (up from ${billing.freeLimits.monthly})`}</span>
-                  </li>
-                  <li style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
-                    Pay with card, GCash, GrabPay or Maya
-                  </li>
-                </ul>
-
-                <button
-                  onClick={handleUpgrade}
-                  disabled={redirecting}
-                  className="mt-5 w-full rounded-lg py-2.5 transition-opacity disabled:opacity-60"
-                  style={{ backgroundColor: "#36B76B", color: "#fff", fontSize: "13px", fontWeight: 600 }}
-                >
-                  {redirecting ? "Redirecting to PayMongo…" : "Upgrade to Pro"}
-                </button>
-
-                {checkoutError && (
-                  <p className="mt-3" style={{ fontSize: "12px", color: "#EF4444" }}>
-                    {checkoutError}
-                  </p>
+                ) : (
+                  <>
+                    <li style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
+                      {billing.proLimits.daily} AI messages per day
+                      <span style={{ color: "#36B76B" }}>{` (up from ${billing.freeLimits.daily})`}</span>
+                    </li>
+                    <li style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
+                      {billing.proLimits.monthly} AI messages per month
+                      <span style={{ color: "#36B76B" }}>{` (up from ${billing.freeLimits.monthly})`}</span>
+                    </li>
+                  </>
                 )}
+                <li style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
+                  Pay with card, GCash, GrabPay or Maya
+                </li>
+              </ul>
 
-                <p className="mt-3" style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
-                  Payments are processed by PayMongo. Card details never reach Spendwise.
+              <button
+                onClick={handleUpgrade}
+                disabled={redirecting}
+                className="mt-5 w-full rounded-lg py-2.5 transition-opacity disabled:opacity-60"
+                style={{ backgroundColor: "#36B76B", color: "#fff", fontSize: "13px", fontWeight: 600 }}
+              >
+                {redirecting ? "Redirecting to PayMongo…" : isPro ? "Extend Pro pass" : "Upgrade to Pro"}
+              </button>
+
+              {checkoutError && (
+                <p className="mt-3" style={{ fontSize: "12px", color: "#EF4444" }}>
+                  {checkoutError}
                 </p>
-              </div>
-            )}
+              )}
+
+              <p className="mt-3" style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                Payments are processed by PayMongo. Card details never reach Spendwise.
+              </p>
+            </div>
           </div>
         )}
       </div>

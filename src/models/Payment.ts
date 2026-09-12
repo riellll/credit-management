@@ -8,7 +8,7 @@ import mongoose, { Schema, Model, Types } from 'mongoose';
  * on `checkout_session_id` alone, so a forged or replayed payload can never
  * attribute a payment to a different user.
  */
-export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'expired';
+export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'expired' | 'refunded';
 
 export interface IPayment {
   _id?: Types.ObjectId;
@@ -20,9 +20,20 @@ export interface IPayment {
   amount: number;
   currency: string;
   status: PaymentStatus;
-  /** PayMongo payment id, filled in from the webhook once paid. */
+  /** PayMongo payment id, filled in from the webhook once paid. Also how a later refund event finds this row. */
   payment_id?: string;
   paid_at?: Date;
+  /**
+   * paid_at + PRO_DURATION_DAYS, extended from whichever is later — "now" or the
+   * user's current max expires_at across all their paid rows — so an early
+   * renewal stacks instead of overwriting unused time. This is the one field
+   * every plan check reads; there is no separate "is pro" flag to drift out of
+   * sync with it.
+   */
+  expires_at?: Date;
+  /** Set once each reminder email goes out, so a cron re-run can't send it twice. */
+  reminder_14_sent_at?: Date;
+  reminder_3_sent_at?: Date;
   livemode: boolean;
   createdAt?: Date;
   updatedAt?: Date;
@@ -58,12 +69,15 @@ const PaymentSchema = new Schema<IPayment>(
     },
     status: {
       type: String,
-      enum: ['pending', 'paid', 'failed', 'expired'],
+      enum: ['pending', 'paid', 'failed', 'expired', 'refunded'],
       required: true,
       default: 'pending',
     },
     payment_id: String,
     paid_at: Date,
+    expires_at: Date,
+    reminder_14_sent_at: Date,
+    reminder_3_sent_at: Date,
     livemode: {
       type: Boolean,
       required: true,
@@ -75,8 +89,9 @@ const PaymentSchema = new Schema<IPayment>(
   }
 );
 
-// Drives the "is this user Pro?" lookup on every quota check.
-PaymentSchema.index({ user_id: 1, status: 1 });
+// Drives the "is this user Pro?" lookup on every quota check, and the renewal
+// cron's "who's expiring soon" sweep.
+PaymentSchema.index({ user_id: 1, status: 1, expires_at: 1 });
 
 const Payment: Model<IPayment> =
   mongoose.models.Payment || mongoose.model<IPayment>('Payment', PaymentSchema);

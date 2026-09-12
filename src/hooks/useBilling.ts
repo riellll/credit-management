@@ -12,6 +12,7 @@ export type BillingStatus = {
   amount: number;
   currency: string;
   paidAt: string | null;
+  expiresAt: string | null;
   limits: ChatLimits;
   proLimits: ChatLimits;
   freeLimits: ChatLimits;

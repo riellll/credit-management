@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
 import { startProCheckout } from '@/services/payment.service';
-import { getUserPlan } from '@/services/payment.service';
 
 export async function POST() {
   try {
@@ -12,12 +11,10 @@ export async function POST() {
 
     const userId = authz.session.user.id;
 
-    // Pro is a one-time purchase — don't let an already-paid user buy it twice.
-    const plan = await getUserPlan(userId);
-    if (plan === 'pro') {
-      return NextResponse.json({ error: 'You are already on Pro.' }, { status: 409 });
-    }
-
+    // No "already Pro" guard here: Pro is a time-boxed pass, not a lifetime
+    // purchase, so paying again — whether renewing early or after it lapsed —
+    // is expected. markCheckoutPaid stacks the new expiry on top of any
+    // remaining time, so a second payment always adds value.
     const { checkoutUrl, checkoutSessionId } = await startProCheckout(
       userId,
       authz.session.user.email ?? undefined

@@ -1,12 +1,17 @@
 /**
- * Plan definitions for the one-time Pro upgrade.
+ * Plan definitions for the Pro pass.
  *
- * Pro is a single, non-recurring payment: once a user has a `paid` Payment row
- * for the Pro plan, their AI chat quota moves from the free tier to the Pro
- * tier permanently. There is no renewal or expiry to track.
+ * Pro is a one-time payment that grants PRO_DURATION_DAYS of access rather than
+ * a recurring subscription — PayMongo doesn't auto-charge GCash, so instead of
+ * billing on a schedule, a payment just moves `expires_at` forward and the user
+ * pays again to extend it. Renewing early stacks on top of remaining time
+ * rather than resetting it (see markCheckoutPaid in payment.service.ts).
  */
 
 export type PlanId = 'free' | 'pro';
+
+/** How long one Pro payment lasts. */
+export const PRO_DURATION_DAYS = 365;
 
 export type ChatLimits = {
   daily: number;
@@ -31,7 +36,7 @@ function proPriceCentavos(): number {
 export const PRO_PLAN = {
   id: 'pro' as const,
   name: 'Spendwise Pro',
-  description: 'Lifetime upgrade — higher AI assistant limits, one payment.',
+  description: `${PRO_DURATION_DAYS}-day Pro pass — higher AI assistant limits. Pay again anytime to extend it.`,
   currency: 'PHP',
   get amount(): number {
     return proPriceCentavos();
