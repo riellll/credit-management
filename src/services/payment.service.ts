@@ -7,8 +7,17 @@ import { PRO_PLAN, PRO_DURATION_DAYS, type PlanId } from '@/lib/plans';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Methods offered on the hosted checkout page. */
-const PAYMENT_METHOD_TYPES = ['card', 'gcash', 'grab_pay', 'paymaya'];
+/**
+ * Methods offered on the hosted checkout page.
+ *
+ * PayMongo only renders the ones activated on the account and silently drops
+ * the rest — request four inactive methods and the checkout page reads "No
+ * payment methods are available" with no error anywhere, because the session
+ * itself was created fine. Keep `qrph` in this list: it is active by default,
+ * so it guarantees the page always has at least one way to pay while the
+ * wallet-gated methods are still pending approval.
+ */
+const PAYMENT_METHOD_TYPES = ['qrph', 'card', 'gcash', 'grab_pay', 'paymaya'];
 
 function baseUrl(): string {
   const url = process.env.NEXT_PUBLIC_BASE_URL;
