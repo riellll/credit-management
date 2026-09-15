@@ -31,7 +31,7 @@ ANTHROPIC_API_KEY=          # Claude API key for the AI assistant
 ADMIN_EMAILS=               # Comma-separated allowlist for admin-only API routes
 PAYMONGO_SECRET_KEY=        # PayMongo secret key (sk_test_... / sk_live_...)
 PAYMONGO_WEBHOOK_SECRET=    # Verifies the Paymongo-Signature header on /api/webhooks/paymongo
-PAYMONGO_PRO_PRICE_CENTAVOS=# Optional override for the Pro price, default 49900 (₱499.00)
+PAYMONGO_PRO_PRICE_CENTAVOS=# Optional override for the Pro price, default 39900 (₱399.00)
 CRON_SECRET=                # Shared secret Vercel Cron sends as `Authorization: Bearer` to /api/cron/*
 ```
 

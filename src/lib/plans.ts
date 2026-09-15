@@ -24,13 +24,16 @@ export const CHAT_LIMITS: Record<PlanId, ChatLimits> = {
 };
 
 /**
- * Price in integer centavos — PayMongo takes no decimals (49900 = PHP 499.00).
- * Overridable per environment so staging can charge the PHP 100 minimum.
+ * Price in integer centavos — PayMongo takes no decimals (39900 = PHP 399.00).
+ *
+ * The default is the real list price, not a placeholder: a missing env var
+ * should charge the right amount rather than silently fall back to an old one.
+ * The override exists so staging can charge the PHP 100 minimum instead.
  */
 function proPriceCentavos(): number {
   const raw = process.env.PAYMONGO_PRO_PRICE_CENTAVOS;
   const parsed = raw ? Number.parseInt(raw, 10) : NaN;
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : 49900;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 39900;
 }
 
 export const PRO_PLAN = {
