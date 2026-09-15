@@ -50,3 +50,6 @@ next-env.d.ts
 # local session cookie for the Playwright helper (never commit)
 /.auth-session-cookie
 
+
+# personal Claude Code permission grants (shared config lives in .claude/skills)
+.claude/settings.local.json
