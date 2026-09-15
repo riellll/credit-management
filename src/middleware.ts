@@ -14,10 +14,17 @@ export async function middleware(request: NextRequest) {
   });
 
   // Public routes that don't require authentication
+  // NOTE: /api/webhooks/* and /api/cron/* must stay public — PayMongo and the
+  // Vercel Cron scheduler both call these with no session, so requiring one
+  // here would redirect every call to /login. Each authenticates the caller
+  // itself instead: webhooks verify the provider's request signature, cron
+  // routes check a shared CRON_SECRET.
   const isPublicRoute = pathname.startsWith('/login') ||
                         pathname.startsWith('/privacy') ||
                         pathname.startsWith('/terms') ||
                         pathname.startsWith('/api/auth') ||
+                        pathname.startsWith('/api/webhooks') ||
+                        pathname.startsWith('/api/cron') ||
                         pathname.startsWith('/_next') ||
                         pathname.startsWith('/favicon.ico');
 

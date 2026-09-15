@@ -15,7 +15,11 @@ async function getAuth() {
     }
     authInstance = betterAuth({
       database: mongodbAdapter(db),
-      baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+      // Leave unset in dev so better-auth derives the origin from the
+      // incoming request (works on whatever port `next dev` actually binds
+      // to). Set BETTER_AUTH_URL explicitly in production, where the
+      // origin should come from config rather than a Host header.
+      baseURL: process.env.BETTER_AUTH_URL,
       emailAndPassword: {
         enabled: false,
       },

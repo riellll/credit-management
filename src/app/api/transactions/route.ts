@@ -78,9 +78,12 @@ export async function GET() {
 
     const transactions = await getTransactionsByUser(session.user.id);
 
+    // Per-user data that changes on every upload or delete. With no explicit
+    // directive the browser may heuristically cache this 200 and keep serving
+    // a list that no longer matches the account.
     return NextResponse.json(
       { success: true, count: transactions.length, transactions },
-      { status: 200 }
+      { status: 200, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     );
   } catch (error) {
     console.error('Error fetching transactions:', error);

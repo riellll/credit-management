@@ -26,8 +26,13 @@ GOOGLE_CLIENT_SECRET=       # Google OAuth client secret
 BETTER_AUTH_SECRET=         # Random secret for session signing
 BETTER_AUTH_URL=http://localhost:3000
 RESEND_API_KEY=             # Resend API key for emails
+RESEND_FROM_EMAIL=          # Sender address for billing reminder emails (defaults to a placeholder)
 ANTHROPIC_API_KEY=          # Claude API key for the AI assistant
 ADMIN_EMAILS=               # Comma-separated allowlist for admin-only API routes
+PAYMONGO_SECRET_KEY=        # PayMongo secret key (sk_test_... / sk_live_...)
+PAYMONGO_WEBHOOK_SECRET=    # Verifies the Paymongo-Signature header on /api/webhooks/paymongo
+PAYMONGO_PRO_PRICE_CENTAVOS=# Optional override for the Pro price, default 39900 (₱399.00)
+CRON_SECRET=                # Shared secret Vercel Cron sends as `Authorization: Bearer` to /api/cron/*
 ```
 
 ## Architecture
@@ -51,6 +56,38 @@ The middleware only checks *authentication* (is there a session). It does **not*
 - `requireAdmin()` — for routes that touch other users' data (e.g. `/api/user/list`, `/api/user/delete/[userId]`). Admins are defined by the `ADMIN_EMAILS` env var.
 
 Both return `{ ok: false, status, message }` on failure — return that as the HTTP response. **Never** trust a `userId` from the URL/body without an ownership or admin check, and never use `GET` for destructive actions.
+
+### Response Caching Convention (IMPORTANT)
+
+Any route returning **per-user** data must set `Cache-Control: no-store` explicitly:
+
+```ts
+return NextResponse.json(data, {
+  headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' },
+});
+```
+
+A 200 with no freshness directive may be cached heuristically by the browser, which then serves one user's data after state has changed — or, in the worst case, after a different user signs in. `/api/billing/status` and `/api/transactions` both had this bug. Client-side fetches of these routes should also pass `{ cache: 'no-store' }`; either layer alone can still serve a stale body.
+
+The tell is that hitting the endpoint directly in the address bar shows correct data while the page disagrees. A navigation revalidates; a cached subresource fetch does not.
+
+### Local Testing Scripts
+
+`scripts/` holds local-only helpers (not part of the app, not used in production):
+
+| Script | Purpose |
+|--------|---------|
+| `seed-test-session.mjs` | Mints a signed session cookie, skipping Google OAuth |
+| `edge-google-session.mjs` | Opens Edge on that session |
+| `simulate-paymongo-webhook.mjs` | Delivers the webhook PayMongo can't send to localhost |
+| `smoke-test.mjs` | Walks every route, reports console/page/network errors |
+| `verify-billing-refresh.mjs` | Regression test for the stale-plan cache bug |
+
+Google blocks sign-in from automation-controlled browsers, so **never try to drive the OAuth flow from Playwright** — seed a session with `seed-test-session.mjs` instead. PayMongo likewise can't reach `localhost`, so payments need `simulate-paymongo-webhook.mjs` to confirm.
+
+Two skills cover these: **`run-app`** for opening or screenshotting the app in a browser, and **`test-billing`** for the PayMongo Pro flow.
+
+Note: `next dev` silently moves to port 3001 when 3000 is taken. Check `netstat -ano | grep ":300"` before concluding a change had no effect.
 
 ### Database Models
 
