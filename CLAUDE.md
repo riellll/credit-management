@@ -83,7 +83,9 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `smoke-test.mjs` | Walks every route, reports console/page/network errors |
 | `verify-billing-refresh.mjs` | Regression test for the stale-plan cache bug |
 
-Google blocks sign-in from automation-controlled browsers, and PayMongo can't reach `localhost` — these work around both. See the `test-billing` skill for the full procedure.
+Google blocks sign-in from automation-controlled browsers, so **never try to drive the OAuth flow from Playwright** — seed a session with `seed-test-session.mjs` instead. PayMongo likewise can't reach `localhost`, so payments need `simulate-paymongo-webhook.mjs` to confirm.
+
+Two skills cover these: **`run-app`** for opening or screenshotting the app in a browser, and **`test-billing`** for the PayMongo Pro flow.
 
 Note: `next dev` silently moves to port 3001 when 3000 is taken. Check `netstat -ano | grep ":300"` before concluding a change had no effect.
 
