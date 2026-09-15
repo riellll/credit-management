@@ -19,7 +19,7 @@ async function fixUserIndexes() {
     console.log('Current indexes:', JSON.stringify(indexes, null, 2));
 
     // Drop the problematic id_1 index if it exists
-    const idIndexExists = indexes.some((index: any) => index.name === 'id_1');
+    const idIndexExists = indexes.some((index) => index.name === 'id_1');
 
     if (idIndexExists) {
       console.log('Dropping id_1 index...');

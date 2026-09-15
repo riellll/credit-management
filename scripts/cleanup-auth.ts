@@ -20,7 +20,7 @@ async function cleanupAuth() {
         const collection = db.collection(collectionName);
         const result = await collection.deleteMany({});
         console.log(`✓ Cleared ${collectionName} collection: ${result.deletedCount} documents deleted`);
-      } catch (error) {
+      } catch {
         console.log(`ℹ Collection ${collectionName} does not exist or is already empty`);
       }
     }

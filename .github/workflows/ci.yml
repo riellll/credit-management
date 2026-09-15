@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# A new push supersedes the run in flight for the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Split from `build` so lint and type errors come back in ~1 minute instead
+  # of waiting on a database container to become healthy.
+  static:
+    name: Lint and typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+  build:
+    name: Production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # `next build` needs a reachable database. Collecting page data imports
+    # every API route module, and src/app/api/auth/[...all]/route.ts resolves
+    # `toNextJsHandler(auth)` at module evaluation, which runs connectDB().
+    # Without a database the build fails at that route.
+    #
+    # `export const dynamic = 'force-dynamic'` does NOT avoid this (verified):
+    # it governs request handling, while the connection happens at import time.
+    # Removing the dependency would mean making the auth handler lazy, which is
+    # a runtime change and belongs in its own PR. Until then CI needs a real
+    # mongod — Vercel builds succeed only because Atlas is reachable from them.
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping:1})'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # Placeholder values only. The build reaches the local service container
+      # above and calls no third-party API, so no real credentials belong here.
+      - name: Build
+        run: npm run build
+        env:
+          NEXT_PUBLIC_BASE_URL: http://localhost:3000
+          MONGODB_URI: mongodb://127.0.0.1:27017/ci
+          MONGODB_DB_NAME: ci
+          GOOGLE_CLIENT_ID: ci
+          GOOGLE_CLIENT_SECRET: ci
+          BETTER_AUTH_SECRET: ci-placeholder-secret-not-a-real-key
+          BETTER_AUTH_URL: http://localhost:3000
+          RESEND_API_KEY: ci
+          ANTHROPIC_API_KEY: ci
+          ADMIN_EMAILS: ci@example.com
