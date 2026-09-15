@@ -204,6 +204,12 @@ npm run build      # catches what lint and tsc miss
 All three run in CI anyway. Running them locally just means finding out in
 thirty seconds instead of three minutes.
 
+If `npm run typecheck` reports missing modules under `.next/types/`, the
+`.next` directory is stale from a build on another branch — `tsconfig.json`
+includes `.next/types/**/*.ts`, so the generated route validator still refers
+to routes that branch does not have. `rm -rf .next` clears it. CI never hits
+this, since every run starts from a fresh checkout.
+
 `npm run build` needs a **reachable** `MONGODB_URI`. Collecting page data
 imports every API route, and `src/app/api/auth/[...all]/route.ts` resolves
 `toNextJsHandler(auth)` at module evaluation, which opens a Mongoose
