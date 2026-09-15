@@ -1,0 +1,56 @@
+# One-time setup, both required before this workflow can post anything:
+#   1. Install the Claude GitHub App (https://github.com/apps/claude) on this
+#      repo. The action authenticates as the App to comment; without it the
+#      run starts but has no permission to post.
+#   2. Add an ANTHROPIC_API_KEY repository secret
+#      (Settings > Secrets and variables > Actions).
+#      Using a Claude subscription instead? Run `claude setup-token` and swap
+#      the anthropic_api_key line for:
+#        claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+name: Claude review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+# A new push supersedes the review in flight, so a rapid series of pushes
+# costs one review rather than one per push.
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review the diff
+    # Drafts are still being written; reviewing them wastes tokens and noise.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+      id-token: write # required for the action's GitHub App authentication
+
+    steps:
+      # fetch-depth: 0 because the review skill diffs the whole branch against
+      # main (`git diff main...HEAD`), which a shallow clone cannot resolve.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Runs .claude/skills/review/SKILL.md from this checkout, so the
+          # checklist CI applies is the same one a human follows and is
+          # versioned alongside the code it describes.
+          prompt: "/review ${{ github.repository }}/pull/${{ github.event.pull_request.number }}"
+          # The action starts the inline-comment MCP server only when
+          # --allowedTools names it here, even though the skill's own
+          # allowed-tools frontmatter already does.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment"
+            --model claude-sonnet-5
+            --max-turns 30
