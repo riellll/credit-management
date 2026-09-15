@@ -92,8 +92,9 @@ already paid to change. The giveaway is that visiting the endpoint in the
 address bar shows the truth while the page disagrees, because a navigation
 revalidates and a cached subresource fetch does not.
 
-**Verify against the reporter's browser, not your own.** Passing a check with
-your own seeded cookie in a fresh Playwright context proves nothing about what
-they see. If a report cannot be reproduced, add temporary server-side logging
-of the resolved user and returned value, have them reload, and read what their
-request actually got.
+**Verify against the reporter's browser, not your own.** A check that passes
+with your own seeded cookie, in a fresh context with an empty cache, says
+nothing about what the reporter sees — plan state is exactly the kind of thing
+a stale cache or an older session gets wrong. See "Passing your own check is not
+proof their problem is fixed" in the `run-app` skill for how to get evidence
+from their side.
