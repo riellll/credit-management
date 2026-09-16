@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBilling, billingKey } from "@/hooks/useBilling";
 import { useSession } from "@/lib/auth-client";
+import ExtendProModal from "@/components/dashboard/ExtendProModal";
 
 /** Formats integer centavos for display, e.g. 49900 -> "₱499.00". */
 function formatCentavos(centavos: number, currency: string): string {
@@ -22,6 +23,7 @@ function BillingContent() {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [redirecting, setRedirecting] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [showExtendConfirm, setShowExtendConfirm] = useState(false);
 
   const returnStatus = params.get("status");
   const isPro = billing?.plan === "pro";
@@ -59,6 +61,17 @@ function BillingContent() {
       router.replace("/billing");
     }
   }, [isPro, returnStatus, router]);
+
+  // A first purchase goes straight to PayMongo. An extension asks first: the
+  // customer is already Pro, so the charge is optional and they should see the
+  // arithmetic — days left, price, resulting date — before their money moves.
+  const handleUpgradeClick = () => {
+    if (isPro && billing?.expiresAt) {
+      setShowExtendConfirm(true);
+      return;
+    }
+    void handleUpgrade();
+  };
 
   const handleUpgrade = async () => {
     setCheckoutError(null);
@@ -173,13 +186,13 @@ function BillingContent() {
                 <span style={{ fontSize: "24px", fontWeight: 700, color: "var(--text-primary)" }}>
                   {formatCentavos(billing.amount, billing.currency)}
                 </span>
-                {" / 365 days — no auto-renewal"}
+                {` / ${billing.durationDays} days — no auto-renewal`}
               </p>
 
               <ul className="mt-4 space-y-2">
                 {isPro ? (
                   <li style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
-                    Adds 365 more days on top of your remaining time — nothing is lost by renewing early
+                    {`Adds ${billing.durationDays} more days on top of your remaining time — nothing is lost by renewing early`}
                   </li>
                 ) : (
                   <>
@@ -199,7 +212,7 @@ function BillingContent() {
               </ul>
 
               <button
-                onClick={handleUpgrade}
+                onClick={handleUpgradeClick}
                 disabled={redirecting}
                 className="mt-5 w-full rounded-lg py-2.5 transition-opacity disabled:opacity-60"
                 style={{ backgroundColor: "#36B76B", color: "#fff", fontSize: "13px", fontWeight: 600 }}
@@ -218,6 +231,18 @@ function BillingContent() {
               </p>
             </div>
           </div>
+        )}
+
+        {showExtendConfirm && billing?.expiresAt && (
+          <ExtendProModal
+            expiresAt={billing.expiresAt}
+            amount={billing.amount}
+            currency={billing.currency}
+            durationDays={billing.durationDays}
+            busy={redirecting}
+            onClose={() => setShowExtendConfirm(false)}
+            onConfirm={() => void handleUpgrade()}
+          />
         )}
       </div>
     </main>

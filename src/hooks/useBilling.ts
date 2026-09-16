@@ -16,6 +16,8 @@ export type BillingStatus = {
   limits: ChatLimits;
   proLimits: ChatLimits;
   freeLimits: ChatLimits;
+  /** How many days one payment adds. */
+  durationDays: number;
 };
 
 export const billingKey = (userId: string | undefined) => ["billing", userId] as const;

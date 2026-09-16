@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
 import { getBillingStatus } from '@/services/payment.service';
-import { CHAT_LIMITS } from '@/lib/plans';
+import { CHAT_LIMITS, PRO_DURATION_DAYS } from '@/lib/plans';
 
 // Plan state changes out of band — a webhook flips a row while the tab sits
 // open — so this response must never be reused. Without an explicit directive
@@ -29,6 +29,10 @@ export async function GET() {
         limits: CHAT_LIMITS[status.plan],
         proLimits: CHAT_LIMITS.pro,
         freeLimits: CHAT_LIMITS.free,
+        // Served rather than hardcoded in the UI so the pass length has one
+        // source of truth — the page quotes it and the extend dialog does the
+        // arithmetic with it.
+        durationDays: PRO_DURATION_DAYS,
       },
       { headers: NO_STORE }
     );
