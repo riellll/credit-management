@@ -138,5 +138,9 @@ gitignored, neither should outlive the task.
 
 ## Related
 
+Showing a feature you just built — staging the state it needs, pacing the walk
+so a person can follow it, capturing what it produced — see the `demo-feature`
+skill.
+
 Testing the PayMongo Pro upgrade flow has its own constraints — see the
 `test-billing` skill.
