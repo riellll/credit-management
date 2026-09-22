@@ -71,9 +71,9 @@ function MetricCard({ title, value, trend, icon, iconBg, delay }: MetricCardProp
 
 export default function MetricGrid({ totalSpend, totalIncome, txCount }: Props) {
   const fmt = (n: number) => {
-    if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
-    return `$${n.toFixed(0)}`;
+    if (n >= 1_000_000) return `₱${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `₱${(n / 1_000).toFixed(1)}K`;
+    return `₱${n.toFixed(0)}`;
   };
 
   return (

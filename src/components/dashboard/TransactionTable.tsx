@@ -159,7 +159,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
                         }}
                       >
                         {typeof tx.amount === "number"
-                          ? `${credit ? "+" : "-"}$${Math.abs(tx.amount).toFixed(2)}`
+                          ? `${credit ? "+" : "-"}₱${Math.abs(tx.amount).toFixed(2)}`
                           : "—"}
                       </span>
                     </td>

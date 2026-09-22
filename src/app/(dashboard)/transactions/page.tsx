@@ -80,9 +80,9 @@ export default function TransactionsPage() {
   };
 
   const fmt = (n: number) => {
-    if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
-    return `$${n.toFixed(2)}`;
+    if (n >= 1_000_000) return `₱${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `₱${(n / 1_000).toFixed(1)}K`;
+    return `₱${n.toFixed(2)}`;
   };
 
   return (
@@ -277,7 +277,7 @@ export default function TransactionsPage() {
                           <td className="px-5 py-3">
                             <span style={{ fontSize: "12px", fontWeight: 600, color: typeof tx.amount === "number" ? (credit ? "#36B76B" : "#EF4444") : "#9CA3AF" }}>
                               {typeof tx.amount === "number"
-                                ? `${credit ? "+" : "-"}$${Math.abs(tx.amount).toFixed(2)}`
+                                ? `${credit ? "+" : "-"}₱${Math.abs(tx.amount).toFixed(2)}`
                                 : "—"}
                             </span>
                           </td>
