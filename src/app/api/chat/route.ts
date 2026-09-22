@@ -52,7 +52,7 @@ const proposeTransactionTool: Anthropic.Tool = {
       },
       amount: {
         type: 'number',
-        description: 'The transaction amount as a positive number, in dollars.',
+        description: 'The transaction amount as a positive number, in pesos (PHP).',
       },
       type: {
         type: 'string',

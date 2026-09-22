@@ -93,8 +93,7 @@ export default function MetricGrid({ totalSpend, totalIncome, txCount }: Props) 
           iconBg="rgba(54,183,107,0.12)"
           icon={
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#36B76B" strokeWidth="2">
-              <line x1="12" y1="1" x2="12" y2="23" />
-              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+              <path d="M20 11H4M20 7H4M7 21V4a1 1 0 0 1 1-1h4a1 1 0 0 1 0 12H7" />
             </svg>
           }
         />
