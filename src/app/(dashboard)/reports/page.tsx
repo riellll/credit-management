@@ -29,7 +29,7 @@ export default function ReportsPage() {
   const grandSpend = allTxs.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
 
   const fmt = (n: number) =>
-    n >= 1_000_000 ? `$${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `$${(n / 1_000).toFixed(1)}K` : `$${n.toFixed(2)}`;
+    n >= 1_000_000 ? `₱${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `₱${(n / 1_000).toFixed(1)}K` : `₱${n.toFixed(2)}`;
 
   const handleExportStatement = (stmt: SavedTransaction) => {
     const header = ["date", "post", "title", "amount"];
@@ -345,7 +345,7 @@ export default function ReportsPage() {
                                   <td className="px-5 py-2.5">
                                     <span style={{ fontSize: "12px", fontWeight: 600, color: tx.amount && tx.amount > 0 ? "#36B76B" : tx.amount && tx.amount < 0 ? "#EF4444" : "#9CA3AF" }}>
                                       {typeof tx.amount === "number"
-                                        ? `${tx.amount > 0 ? "+" : ""}$${Math.abs(tx.amount).toFixed(2)}`
+                                        ? `${tx.amount > 0 ? "+" : ""}₱${Math.abs(tx.amount).toFixed(2)}`
                                         : "—"}
                                     </span>
                                   </td>

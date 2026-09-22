@@ -52,7 +52,7 @@ const proposeTransactionTool: Anthropic.Tool = {
       },
       amount: {
         type: 'number',
-        description: 'The transaction amount as a positive number, in dollars.',
+        description: 'The transaction amount as a positive number, in pesos (PHP).',
       },
       type: {
         type: 'string',
@@ -78,7 +78,7 @@ function buildSystemPrompt(transactions: Awaited<ReturnType<typeof getTransactio
     .slice(0, 500) // cap at 500 rows to stay within context limits
     .map((t) => {
       const flow = signedFlow(t.amount, t.type);
-      return `${t.date ?? 'unknown'} | ${t.title} | ${flow >= 0 ? '+' : '-'}$${Math.abs(flow).toFixed(2)}`;
+      return `${t.date ?? 'unknown'} | ${t.title} | ${flow >= 0 ? '+' : '-'}₱${Math.abs(flow).toFixed(2)}`;
     })
     .join('\n');
 
@@ -96,9 +96,9 @@ ${today}
 ## User's Financial Summary
 - Total statements uploaded: ${transactions.length}
 - Total transactions: ${allTxs.length}
-- Total credits (money in): $${totalCredits.toFixed(2)}
-- Total debits (money out): $${totalDebits.toFixed(2)}
-- Net flow: ${net >= 0 ? '+' : ''}$${net.toFixed(2)}
+- Total credits (money in): ₱${totalCredits.toFixed(2)}
+- Total debits (money out): ₱${totalDebits.toFixed(2)}
+- Net flow: ${net >= 0 ? '+' : ''}₱${net.toFixed(2)}
 
 ## Uploaded Statements
 ${statementList || 'No statements uploaded yet.'}

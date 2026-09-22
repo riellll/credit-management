@@ -116,7 +116,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
                       transformOrigin: "bottom",
                       animation: `growUp 0.6s ease-out ${0.3 + i * 0.1}s both`,
                     }}
-                    title={`Credits: $${income[i].toFixed(0)}`}
+                    title={`Credits: ₱${income[i].toFixed(0)}`}
                   />
                   {/* Spend bar */}
                   <div
@@ -128,7 +128,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
                       transformOrigin: "bottom",
                       animation: `growUp 0.6s ease-out ${0.35 + i * 0.1}s both`,
                     }}
-                    title={`Debits: $${spend[i].toFixed(0)}`}
+                    title={`Debits: ₱${spend[i].toFixed(0)}`}
                   />
                 </div>
               );

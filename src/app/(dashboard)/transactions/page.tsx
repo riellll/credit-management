@@ -80,9 +80,9 @@ export default function TransactionsPage() {
   };
 
   const fmt = (n: number) => {
-    if (n >= 1_000_000) return `$${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
-    return `$${n.toFixed(2)}`;
+    if (n >= 1_000_000) return `₱${(n / 1_000_000).toFixed(1)}M`;
+    if (n >= 1_000) return `₱${(n / 1_000).toFixed(1)}K`;
+    return `₱${n.toFixed(2)}`;
   };
 
   return (
@@ -252,7 +252,7 @@ export default function TransactionsPage() {
                                 style={{ width: "24px", height: "24px", borderRadius: "6px", backgroundColor: "rgba(54,183,107,0.1)" }}
                               >
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#36B76B" strokeWidth="2">
-                                  <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+                                  <path d="M20 11H4M20 7H4M7 21V4a1 1 0 0 1 1-1h4a1 1 0 0 1 0 12H7" />
                                 </svg>
                               </div>
                               <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-primary)" }} className="truncate max-w-[180px]">
@@ -277,7 +277,7 @@ export default function TransactionsPage() {
                           <td className="px-5 py-3">
                             <span style={{ fontSize: "12px", fontWeight: 600, color: typeof tx.amount === "number" ? (credit ? "#36B76B" : "#EF4444") : "#9CA3AF" }}>
                               {typeof tx.amount === "number"
-                                ? `${credit ? "+" : "-"}$${Math.abs(tx.amount).toFixed(2)}`
+                                ? `${credit ? "+" : "-"}₱${Math.abs(tx.amount).toFixed(2)}`
                                 : "—"}
                             </span>
                           </td>

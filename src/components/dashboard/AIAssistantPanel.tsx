@@ -570,7 +570,7 @@ export default function AIAssistantPanel() {
                               </select>
                             </div>
                             <div className="flex items-center gap-1.5">
-                              <span style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>$</span>
+                              <span style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>₱</span>
                               <input
                                 type="number"
                                 step="0.01"

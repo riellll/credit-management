@@ -44,10 +44,10 @@ function categorise(title: string): string {
 
 function fmt(n: number): string {
   return n >= 1_000_000
-    ? `$${(n / 1_000_000).toFixed(1)}M`
+    ? `₱${(n / 1_000_000).toFixed(1)}M`
     : n >= 1_000
-    ? `$${(n / 1_000).toFixed(1)}K`
-    : `$${n.toFixed(0)}`;
+    ? `₱${(n / 1_000).toFixed(1)}K`
+    : `₱${n.toFixed(0)}`;
 }
 
 function flattenTxs(statements: StatementGroup[]): Tx[] {
@@ -125,7 +125,7 @@ function RingChart({ spend, income }: { spend: number; income: number }) {
       />
       <text x="70" y="65" textAnchor="middle" style={{ fontSize: "11px", fill: "var(--text-tertiary)", fontWeight: 500 }}>Net flow</text>
       <text x="70" y="82" textAnchor="middle" style={{ fontSize: "15px", fill: income >= spend ? "#36B76B" : "#EF4444", fontWeight: 700 }}>
-        {income >= spend ? "+" : "-"}${Math.abs(income - spend) >= 1000 ? `${(Math.abs(income - spend) / 1000).toFixed(1)}K` : Math.abs(income - spend).toFixed(0)}
+        {income >= spend ? "+" : "-"}₱{Math.abs(income - spend) >= 1000 ? `${(Math.abs(income - spend) / 1000).toFixed(1)}K` : Math.abs(income - spend).toFixed(0)}
       </text>
     </svg>
   );
