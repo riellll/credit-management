@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useTheme } from "next-themes";
 import { signOut } from "@/lib/auth-client";
+import { useBilling } from "@/hooks/useBilling";
 import { useTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import UploadPDFModal from "./UploadPDFModal";
 import AddTransactionsModal from "./AddTransactionsModal";
@@ -117,11 +118,11 @@ const toolsNav: ToolItem[] = [
   },
 ];
 
-const recentNav = [
-  { id: "r1", label: "March 2025", dot: "#36B76B" },
-  { id: "r2", label: "February 2025", dot: "#F4A13A" },
-  { id: "r3", label: "January 2025", dot: "#9CA3AF" },
-];
+/** Dot colours for the Latest Access rows, newest first. */
+const RECENT_DOTS = ["#36B76B", "#F4A13A", "#9CA3AF"];
+
+/** How many recent statements the Latest Access rail lists. */
+const RECENT_LIMIT = 3;
 
 interface Props {
   session: { user?: { name?: string; email?: string } };
@@ -159,14 +160,47 @@ export default function LeftSidebar({ session }: Props) {
   const darkMode = theme === 'dark';
   const [showUpload, setShowUpload] = useState(false);
   const [showAddManual, setShowAddManual] = useState(false);
+  const [exiting, setExiting] = useState(false);
   const { data: transactions = [] } = useTransactions();
+  const { data: billing } = useBilling();
+  const isDemo = billing?.plan === "demo";
+
+  // GET /api/transactions already returns statements newest-first, so the head
+  // of the list is the most recent uploads.
+  const recentStatements = transactions.slice(0, RECENT_LIMIT);
+
+  /**
+   * Deletes the sandbox before leaving, rather than just dropping the session.
+   * A signed-out sandbox can never be signed back into, so leaving it behind
+   * only holds a slot against the active-sandbox ceiling until the cron sweep.
+   * Navigates with a full page load so no cached query data survives.
+   */
+  const handleExitDemo = async () => {
+    setExiting(true);
+    try {
+      const res = await fetch("/api/demo/exit", { method: "POST" });
+      if (!res.ok) throw new Error(`exit failed: ${res.status}`);
+    } catch (error) {
+      // The purge is what ends the session, so if it failed the session is
+      // still live and navigating to /login would only bounce back through
+      // middleware — the button would look like it did nothing. Fall back to
+      // an ordinary sign-out; the sweep will collect the sandbox later.
+      console.error(error);
+      await signOut();
+    }
+    window.location.href = "/login";
+  };
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
   return (
     <aside
-      className="flex flex-col h-screen shrink-0"
+      // h-full, not h-screen: the sidebar sits inside a row that the demo
+      // banner shortens by its own height. At 100vh it overflowed that row and
+      // the parent's overflow-hidden clipped the bottom of this column — which
+      // put Sign Out / Exit demo off-screen with no way to scroll to it.
+      className="flex flex-col h-full shrink-0"
       style={{ width: "220px", borderRight: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
     >
       {/* Logo */}
@@ -259,20 +293,31 @@ export default function LeftSidebar({ session }: Props) {
           >
             Latest Access
           </p>
-          {recentNav.map((item) => (
-            <button
-              key={item.id}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
-              style={{ fontSize: "13px", color: "var(--text-secondary)", backgroundColor: "transparent" }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
-            >
-              <svg width="8" height="8" viewBox="0 0 8 8">
-                <circle cx="4" cy="4" r="3" fill={item.dot} />
-              </svg>
-              {item.label}
-            </button>
-          ))}
+          {recentStatements.length === 0 ? (
+            <p className="px-3 py-2" style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>
+              No statements yet
+            </p>
+          ) : (
+            recentStatements.map((statement, i) => (
+              <Link
+                key={statement.id}
+                href="/reports"
+                // Statement names are user-supplied and routinely longer than a
+                // 220px rail, so the row truncates and carries the full name as
+                // its tooltip rather than wrapping or overflowing.
+                title={statement.transaction_name}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
+                style={{ fontSize: "13px", color: "var(--text-secondary)", backgroundColor: "transparent" }}
+                onMouseEnter={(e) => ((e.currentTarget as HTMLAnchorElement).style.backgroundColor = "var(--surface-hover)")}
+                onMouseLeave={(e) => ((e.currentTarget as HTMLAnchorElement).style.backgroundColor = "transparent")}
+              >
+                <svg width="8" height="8" viewBox="0 0 8 8" className="shrink-0">
+                  <circle cx="4" cy="4" r="3" fill={RECENT_DOTS[i] ?? RECENT_DOTS[RECENT_DOTS.length - 1]} />
+                </svg>
+                <span className="truncate">{statement.transaction_name}</span>
+              </Link>
+            ))
+          )}
         </div>
       </div>
 
@@ -284,7 +329,9 @@ export default function LeftSidebar({ session }: Props) {
             {session?.user?.name || session?.user?.email}
           </p>
           <p style={{ fontSize: "11px", color: "var(--text-tertiary)" }} className="truncate">
-            {session?.user?.email}
+            {/* The generated temp-…@demo.invalid address is machinery, not
+                identity — it tells a demo visitor nothing and looks like a bug. */}
+            {isDemo ? "Temporary sandbox" : session?.user?.email}
           </p>
         </div>
 
@@ -335,10 +382,11 @@ export default function LeftSidebar({ session }: Props) {
           Help & Support
         </button>
 
-        {/* Sign out */}
+        {/* Sign out — or, in a sandbox, tear the sandbox down entirely */}
         <button
-          onClick={() => signOut()}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all"
+          onClick={isDemo ? handleExitDemo : () => signOut()}
+          disabled={exiting}
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all disabled:opacity-60"
           style={{ fontSize: "13px", color: "#EF4444" }}
           onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#FEF2F2")}
           onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
@@ -348,7 +396,7 @@ export default function LeftSidebar({ session }: Props) {
             <polyline points="16 17 21 12 16 7" />
             <line x1="21" y1="12" x2="9" y2="12" />
           </svg>
-          Sign Out
+          {isDemo ? (exiting ? "Ending demo…" : "Exit demo") : "Sign Out"}
         </button>
       </div>
 

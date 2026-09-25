@@ -2,6 +2,7 @@ import connectDB from '@/lib/mongodb';
 import ChatUsage from '@/models/ChatUsage';
 import { getUserPlan } from '@/services/payment.service';
 import { CHAT_LIMITS, type PlanId } from '@/lib/plans';
+import { DEMO_GLOBAL_USAGE_KEY, demoGlobalChatDailyCap } from '@/lib/demo';
 
 export type QuotaResult =
   | { allowed: true; plan: PlanId; dailyRemaining: number; monthlyRemaining: number }
@@ -67,6 +68,34 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
         ? `You've reached your monthly limit of ${limits.monthly} AI messages. It resets at the start of next month — or upgrade to Pro for ${CHAT_LIMITS.pro.monthly} a month.`
         : `You've reached your monthly limit of ${limits.monthly} AI messages. It resets at the start of next month.`,
     };
+  }
+
+  // The per-sandbox limit above is not a spend cap on its own: anyone who can
+  // create N sandboxes gets N times that allowance, and sandbox creation is
+  // public. This shared counter is what actually bounds the daily Anthropic
+  // bill, no matter how many sandboxes exist.
+  if (plan === 'demo') {
+    const globalCap = demoGlobalChatDailyCap();
+    const globalCount =
+      (await ChatUsage.findOne({ user_id: DEMO_GLOBAL_USAGE_KEY, period: dayKey }).lean())?.count ?? 0;
+
+    if (globalCount >= globalCap) {
+      return {
+        allowed: false,
+        plan,
+        reason: 'daily',
+        upgradable: false,
+        message:
+          "The demo's shared daily AI allowance is used up for today. It resets at midnight UTC — " +
+          'sign in with Google for your own account and full limits.',
+      };
+    }
+
+    await ChatUsage.updateOne(
+      { user_id: DEMO_GLOBAL_USAGE_KEY, period: dayKey },
+      { $inc: { count: 1 } },
+      { upsert: true }
+    );
   }
 
   await Promise.all([

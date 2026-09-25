@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
+import DemoUploadNotice from "@/components/dashboard/DemoUploadNotice";
 
 type ParsedTx = {
   date?: string | null;
@@ -138,6 +139,11 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5">
+          {/* Demo visitors are strangers on the public internet — say plainly
+              that this is a throwaway sandbox before they reach for a real
+              bank statement. Renders null for everyone else. */}
+          <DemoUploadNotice />
+
           {/* Drop zone */}
           <div
             onClick={() => fileRef.current?.click()}

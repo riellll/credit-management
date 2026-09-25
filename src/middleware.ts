@@ -20,6 +20,11 @@ export async function middleware(request: NextRequest) {
   // itself instead: webhooks verify the provider's request signature, cron
   // routes check a shared CRON_SECRET.
   const isPublicRoute = pathname.startsWith('/login') ||
+                        // Entry point for demo sandboxes. It has to be reachable
+                        // without a session — creating one is the whole point —
+                        // and it does its own session and kill-switch checks
+                        // before anything is created.
+                        pathname === '/demo' ||
                         pathname.startsWith('/privacy') ||
                         pathname.startsWith('/terms') ||
                         pathname.startsWith('/api/auth') ||

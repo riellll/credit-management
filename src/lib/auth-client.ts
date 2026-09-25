@@ -1,8 +1,16 @@
 import { createAuthClient } from "better-auth/react";
+import { anonymousClient } from "better-auth/client/plugins";
 
 // No baseURL: better-auth falls back to `window.location.origin`, so the
 // client always talks to whatever host/port actually served the page
 // instead of a value hardcoded (and easy to drift) in NEXT_PUBLIC_BASE_URL.
-export const authClient = createAuthClient();
+export const authClient = createAuthClient({
+  // Backs the "Try the live demo" entry point. Sessions are created by the
+  // plugin rather than minted by hand so the cookie's name, `__Secure-` prefix
+  // and signature always match what this deployment's config implies — a
+  // hand-rolled cookie works on localhost and silently stops matching in
+  // production, where the prefix appears.
+  plugins: [anonymousClient()],
+});
 
 export const { signIn, signOut, useSession } = authClient;

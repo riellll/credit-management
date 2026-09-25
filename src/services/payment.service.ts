@@ -4,6 +4,7 @@ import connectDB from '@/lib/mongodb';
 import Payment from '@/models/Payment';
 import { createCheckoutSession as createPayMongoSession, isLiveMode } from '@/lib/paymongo';
 import { PRO_PLAN, PRO_DURATION_DAYS, type PlanId } from '@/lib/plans';
+import { getDemoState } from '@/services/demo.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -206,6 +207,22 @@ export async function markCheckoutFailed(checkoutSessionId: string): Promise<boo
 export async function getUserPlan(userId: string): Promise<PlanId> {
   await connectDB();
 
+  // Checked before the Payment lookup, and deliberately not by writing a fake
+  // `paid` row. This collection has a second reader — claimDueRenewalReminders
+  // sweeps it nightly — so a counterfeit row would not just inflate revenue
+  // figures, it would email a renewal notice to a throwaway demo address.
+  const demo = await getDemoState(userId);
+  if (demo.isDemo) {
+    // Stays 'demo' even once demoExpiresAt has passed. Expiry only marks a
+    // sandbox for deletion — it does not end the session, and the sweep that
+    // removes it runs on a schedule, so there is a window up to a full cron
+    // interval wide where an expired sandbox is still signed in. Downgrading
+    // to 'free' there stripped the demo UI while the account was still a
+    // sandbox: the banner vanished, billing offered to "renew" a Pro pass the
+    // visitor never had, and the upgrade button enabled itself only to 403.
+    return 'demo';
+  }
+
   const paid = await Payment.exists({
     user_id: userId,
     plan: PRO_PLAN.id,
@@ -234,6 +251,24 @@ export type BillingStatus = {
  */
 export async function getBillingStatus(userId: string): Promise<BillingStatus> {
   await connectDB();
+
+  // A sandbox has no payment history to report. `expiresAt` carries the
+  // sandbox's own lifetime so the billing page can count it down in the same
+  // slot it uses for a real Pro pass.
+  const demo = await getDemoState(userId);
+  if (demo.isDemo) {
+    return {
+      // 'demo' regardless of expiry, for the same reason as getUserPlan above.
+      plan: 'demo',
+      // The product's real name. The demo state is carried by `plan` instead,
+      // so the upgrade card can still describe what someone would actually buy.
+      planName: PRO_PLAN.name,
+      amount: PRO_PLAN.amount,
+      currency: PRO_PLAN.currency,
+      paidAt: null,
+      expiresAt: demo.expiresAt ? demo.expiresAt.toISOString() : null,
+    };
+  }
 
   const paid = await Payment.findOne({
     user_id: userId,
