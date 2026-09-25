@@ -1,3 +1,4 @@
+import { mongo } from 'mongoose';
 import connectDB from '@/lib/mongodb';
 import ChatUsage from '@/models/ChatUsage';
 import { getUserPlan } from '@/services/payment.service';
@@ -15,6 +16,50 @@ function periodKeys(now = new Date()): { dayKey: string; monthKey: string } {
   return { dayKey: `day:${yyyy}-${mm}-${dd}`, monthKey: `month:${yyyy}-${mm}` };
 }
 
+const DUPLICATE_KEY = 11000;
+
+function isDuplicateKeyError(error: unknown): boolean {
+  return error instanceof mongo.MongoServerError && error.code === DUPLICATE_KEY;
+}
+
+/**
+ * Takes one message from the allowance every demo sandbox shares today.
+ * Returns false once the cap is reached.
+ *
+ * Unlike the per-user counters, this cannot be check-then-increment: the
+ * counter is shared by every sandbox, so N concurrent requests at cap - 1
+ * would all read "one left" and overshoot by N — and N is whatever someone
+ * scripting sandboxes chooses. Here the cap is part of the update's filter, so
+ * the comparison and the increment happen on the same document atomically.
+ *
+ * At the cap the filter matches nothing and the upsert tries to insert a
+ * second (user_id, period) row, which the unique index rejects — that
+ * rejection is the "no slots left" signal. The one retry covers the other way
+ * to get it: two requests racing to create the day's first row, where the
+ * loser should simply increment the row the winner just made.
+ */
+async function claimDemoGlobalSlot(dayKey: string): Promise<boolean> {
+  const cap = demoGlobalChatDailyCap();
+  if (cap <= 0) return false;
+
+  const claim = () =>
+    ChatUsage.updateOne(
+      { user_id: DEMO_GLOBAL_USAGE_KEY, period: dayKey, count: { $lt: cap } },
+      { $inc: { count: 1 } },
+      { upsert: true }
+    );
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await claim();
+      return true;
+    } catch (error) {
+      if (!isDuplicateKeyError(error)) throw error;
+    }
+  }
+  return false;
+}
+
 /**
  * Checks the user's current daily and monthly chat usage and, if within limits,
  * increments both counters. Returns whether the request is allowed.
@@ -26,7 +71,8 @@ function periodKeys(now = new Date()): { dayKey: string; monthKey: string } {
  *
  * Check-then-increment (not atomic across the two reads) is acceptable here:
  * the worst case is a single extra message during a race, which the Anthropic
- * console spend cap still backstops.
+ * console spend cap still backstops. The demo-wide counter is the exception —
+ * see claimDemoGlobalSlot.
  */
 export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
   await connectDB();
@@ -75,11 +121,7 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
   // public. This shared counter is what actually bounds the daily Anthropic
   // bill, no matter how many sandboxes exist.
   if (plan === 'demo') {
-    const globalCap = demoGlobalChatDailyCap();
-    const globalCount =
-      (await ChatUsage.findOne({ user_id: DEMO_GLOBAL_USAGE_KEY, period: dayKey }).lean())?.count ?? 0;
-
-    if (globalCount >= globalCap) {
+    if (!(await claimDemoGlobalSlot(dayKey))) {
       return {
         allowed: false,
         plan,
@@ -90,12 +132,6 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
           'sign in with Google for your own account and full limits.',
       };
     }
-
-    await ChatUsage.updateOne(
-      { user_id: DEMO_GLOBAL_USAGE_KEY, period: dayKey },
-      { $inc: { count: 1 } },
-      { upsert: true }
-    );
   }
 
   await Promise.all([
