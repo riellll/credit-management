@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { useTheme } from "next-themes";
 import { signOut } from "@/lib/auth-client";
+import { useBilling } from "@/hooks/useBilling";
 import { useTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import UploadPDFModal from "./UploadPDFModal";
 import AddTransactionsModal from "./AddTransactionsModal";
@@ -159,14 +160,36 @@ export default function LeftSidebar({ session }: Props) {
   const darkMode = theme === 'dark';
   const [showUpload, setShowUpload] = useState(false);
   const [showAddManual, setShowAddManual] = useState(false);
+  const [exiting, setExiting] = useState(false);
   const { data: transactions = [] } = useTransactions();
+  const { data: billing } = useBilling();
+  const isDemo = billing?.plan === "demo";
+
+  /**
+   * Deletes the sandbox before leaving, rather than just dropping the session.
+   * A signed-out sandbox can never be signed back into, so leaving it behind
+   * only holds a slot against the active-sandbox ceiling until the cron sweep.
+   * Navigates with a full page load so no cached query data survives.
+   */
+  const handleExitDemo = async () => {
+    setExiting(true);
+    try {
+      await fetch("/api/demo/exit", { method: "POST" });
+    } finally {
+      window.location.href = "/login";
+    }
+  };
 
   const isActive = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href);
 
   return (
     <aside
-      className="flex flex-col h-screen shrink-0"
+      // h-full, not h-screen: the sidebar sits inside a row that the demo
+      // banner shortens by its own height. At 100vh it overflowed that row and
+      // the parent's overflow-hidden clipped the bottom of this column — which
+      // put Sign Out / Exit demo off-screen with no way to scroll to it.
+      className="flex flex-col h-full shrink-0"
       style={{ width: "220px", borderRight: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
     >
       {/* Logo */}
@@ -284,7 +307,9 @@ export default function LeftSidebar({ session }: Props) {
             {session?.user?.name || session?.user?.email}
           </p>
           <p style={{ fontSize: "11px", color: "var(--text-tertiary)" }} className="truncate">
-            {session?.user?.email}
+            {/* The generated temp-…@demo.invalid address is machinery, not
+                identity — it tells a demo visitor nothing and looks like a bug. */}
+            {isDemo ? "Temporary sandbox" : session?.user?.email}
           </p>
         </div>
 
@@ -335,9 +360,9 @@ export default function LeftSidebar({ session }: Props) {
           Help & Support
         </button>
 
-        {/* Sign out */}
+        {/* Sign out — or, in a sandbox, tear the sandbox down entirely */}
         <button
-          onClick={() => signOut()}
+          onClick={isDemo ? handleExitDemo : () => signOut()}
           className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all"
           style={{ fontSize: "13px", color: "#EF4444" }}
           onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#FEF2F2")}
@@ -348,7 +373,7 @@ export default function LeftSidebar({ session }: Props) {
             <polyline points="16 17 21 12 16 7" />
             <line x1="21" y1="12" x2="9" y2="12" />
           </svg>
-          Sign Out
+          {isDemo ? (exiting ? "Ending demo…" : "Exit demo") : "Sign Out"}
         </button>
       </div>
 

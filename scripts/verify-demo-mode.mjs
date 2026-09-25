@@ -102,6 +102,27 @@ const afterSecondVisit = await page.evaluate(async () =>
 );
 check("revisiting /demo keeps the existing session", afterSecondVisit === who[0], `${afterSecondVisit} vs ${who[0]}`);
 
+// ── 8. "Exit demo" deletes the sandbox, not just the session ───────────────
+await page2.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+await page2
+  .waitForFunction(() => document.body.innerText.includes("total transactions"), { timeout: 45_000 })
+  .catch(() => {});
+const exitBtn = page2.getByRole("button", { name: /^exit demo$/i });
+check("sandbox offers 'Exit demo', not 'Sign Out'", (await exitBtn.count()) === 1);
+
+await exitBtn.click().catch(() => {});
+await page2.waitForURL((u) => u.pathname === "/login", { timeout: 45_000 }).catch(() => {});
+check("exiting lands on /login", new URL(page2.url()).pathname === "/login", `at ${new URL(page2.url()).pathname}`);
+
+// The purge deletes the session rows too, so the old cookie must be inert.
+await page2.goto(`${BASE}/`, { waitUntil: "domcontentloaded" });
+await page2.waitForTimeout(2500);
+check(
+  "the exited sandbox's cookie no longer opens the app",
+  new URL(page2.url()).pathname === "/login",
+  `at ${new URL(page2.url()).pathname}`
+);
+
 console.log("\n--- console errors ---");
 console.log(consoleErrors.length ? consoleErrors.slice(0, 10).join("\n") : "none");
 console.log("--- failed requests ---");
