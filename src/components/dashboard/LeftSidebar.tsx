@@ -118,11 +118,11 @@ const toolsNav: ToolItem[] = [
   },
 ];
 
-const recentNav = [
-  { id: "r1", label: "March 2025", dot: "#36B76B" },
-  { id: "r2", label: "February 2025", dot: "#F4A13A" },
-  { id: "r3", label: "January 2025", dot: "#9CA3AF" },
-];
+/** Dot colours for the Latest Access rows, newest first. */
+const RECENT_DOTS = ["#36B76B", "#F4A13A", "#9CA3AF"];
+
+/** How many recent statements the Latest Access rail lists. */
+const RECENT_LIMIT = 3;
 
 interface Props {
   session: { user?: { name?: string; email?: string } };
@@ -164,6 +164,10 @@ export default function LeftSidebar({ session }: Props) {
   const { data: transactions = [] } = useTransactions();
   const { data: billing } = useBilling();
   const isDemo = billing?.plan === "demo";
+
+  // GET /api/transactions already returns statements newest-first, so the head
+  // of the list is the most recent uploads.
+  const recentStatements = transactions.slice(0, RECENT_LIMIT);
 
   /**
    * Deletes the sandbox before leaving, rather than just dropping the session.
@@ -289,20 +293,31 @@ export default function LeftSidebar({ session }: Props) {
           >
             Latest Access
           </p>
-          {recentNav.map((item) => (
-            <button
-              key={item.id}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
-              style={{ fontSize: "13px", color: "var(--text-secondary)", backgroundColor: "transparent" }}
-              onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
-              onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
-            >
-              <svg width="8" height="8" viewBox="0 0 8 8">
-                <circle cx="4" cy="4" r="3" fill={item.dot} />
-              </svg>
-              {item.label}
-            </button>
-          ))}
+          {recentStatements.length === 0 ? (
+            <p className="px-3 py-2" style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>
+              No statements yet
+            </p>
+          ) : (
+            recentStatements.map((statement, i) => (
+              <Link
+                key={statement.id}
+                href="/reports"
+                // Statement names are user-supplied and routinely longer than a
+                // 220px rail, so the row truncates and carries the full name as
+                // its tooltip rather than wrapping or overflowing.
+                title={statement.transaction_name}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
+                style={{ fontSize: "13px", color: "var(--text-secondary)", backgroundColor: "transparent" }}
+                onMouseEnter={(e) => ((e.currentTarget as HTMLAnchorElement).style.backgroundColor = "var(--surface-hover)")}
+                onMouseLeave={(e) => ((e.currentTarget as HTMLAnchorElement).style.backgroundColor = "transparent")}
+              >
+                <svg width="8" height="8" viewBox="0 0 8 8" className="shrink-0">
+                  <circle cx="4" cy="4" r="3" fill={RECENT_DOTS[i] ?? RECENT_DOTS[RECENT_DOTS.length - 1]} />
+                </svg>
+                <span className="truncate">{statement.transaction_name}</span>
+              </Link>
+            ))
+          )}
         </div>
       </div>
 
