@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
 import { startProCheckout } from '@/services/payment.service';
+import { isDemoUser } from '@/services/demo.service';
 
 export async function POST() {
   try {
@@ -10,6 +11,16 @@ export async function POST() {
     }
 
     const userId = authz.session.user.id;
+
+    // Demo sandboxes already have Pro features and no way to own a payment —
+    // they are deleted within hours. Blocked here rather than only hidden in
+    // the UI so a demo visitor can never reach live PayMongo and be charged.
+    if (await isDemoUser(userId)) {
+      return NextResponse.json(
+        { error: 'Checkout is disabled in the demo. Sign in with Google to upgrade a real account.' },
+        { status: 403 }
+      );
+    }
 
     // No "already Pro" guard here: Pro is a time-boxed pass, not a lifetime
     // purchase, so paying again — whether renewing early or after it lapsed —

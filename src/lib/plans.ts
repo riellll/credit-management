@@ -8,7 +8,18 @@
  * rather than resetting it (see markCheckoutPaid in payment.service.ts).
  */
 
-export type PlanId = 'free' | 'pro';
+/**
+ * `demo` is a throwaway sandbox, not a purchase. It gets Pro's *features* so
+ * the app is worth looking at, but its own much smaller AI allowance — and it
+ * is deliberately a third plan rather than a fake `paid` Payment row, so the
+ * billing collection stays a truthful record of money that actually moved.
+ */
+export type PlanId = 'free' | 'pro' | 'demo';
+
+/** True for plans that unlock Pro-gated features, however they got there. */
+export function hasProFeatures(plan: PlanId): boolean {
+  return plan !== 'free';
+}
 
 /** How long one Pro payment lasts. */
 export const PRO_DURATION_DAYS = 365;
@@ -21,6 +32,10 @@ export type ChatLimits = {
 export const CHAT_LIMITS: Record<PlanId, ChatLimits> = {
   free: { daily: 10, monthly: 100 },
   pro: { daily: 200, monthly: 3000 },
+  // Enough to show the assistant off, small enough that a sandbox is never
+  // worth farming for API access. The monthly figure is nominal — a sandbox is
+  // deleted long before it could reach it.
+  demo: { daily: 10, monthly: 60 },
 };
 
 /**

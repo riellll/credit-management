@@ -6,7 +6,8 @@ import { useSession } from "@/lib/auth-client";
 export type ChatLimits = { daily: number; monthly: number };
 
 export type BillingStatus = {
-  plan: "free" | "pro";
+  /** "demo" is a throwaway sandbox: Pro features, its own small AI allowance. */
+  plan: "free" | "pro" | "demo";
   planName: string;
   /** Integer centavos. */
   amount: number;

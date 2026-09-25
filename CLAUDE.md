@@ -33,6 +33,10 @@ PAYMONGO_SECRET_KEY=        # PayMongo secret key (sk_test_... / sk_live_...)
 PAYMONGO_WEBHOOK_SECRET=    # Verifies the Paymongo-Signature header on /api/webhooks/paymongo
 PAYMONGO_PRO_PRICE_CENTAVOS=# Optional override for the Pro price, default 39900 (₱399.00)
 CRON_SECRET=                # Shared secret Vercel Cron sends as `Authorization: Bearer` to /api/cron/*
+DEMO_MODE_ENABLED=          # "true" enables public demo sandboxes; anything else disables them
+DEMO_TTL_HOURS=             # How long a sandbox lives before cleanup can delete it (default 24)
+DEMO_MAX_ACTIVE_USERS=      # Ceiling on concurrent sandboxes (default 200)
+DEMO_GLOBAL_CHAT_DAILY_CAP= # Total AI messages ALL demo sandboxes share per day (default 300)
 ```
 
 ## Architecture
@@ -82,12 +86,30 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `simulate-paymongo-webhook.mjs` | Delivers the webhook PayMongo can't send to localhost |
 | `smoke-test.mjs` | Walks every route, reports console/page/network errors |
 | `verify-billing-refresh.mjs` | Regression test for the stale-plan cache bug |
+| `verify-demo-mode.mjs` | Walks the whole demo sandbox flow — 18 checks, no session needed |
+| `expire-demo-sandboxes.mjs` | Back-dates every sandbox so the cleanup cron has something to sweep |
 
 Google blocks sign-in from automation-controlled browsers, so **never try to drive the OAuth flow from Playwright** — seed a session with `seed-test-session.mjs` instead. PayMongo likewise can't reach `localhost`, so payments need `simulate-paymongo-webhook.mjs` to confirm.
 
 Two skills cover these: **`run-app`** for opening or screenshotting the app in a browser, and **`test-billing`** for the PayMongo Pro flow.
 
 Note: `next dev` silently moves to port 3001 when 3000 is taken. Check `netstat -ano | grep ":300"` before concluding a change had no effect.
+
+Demo mode is the one flow that needs **no** seeded session — hitting `/demo` mints its own.
+
+### Demo Mode (IMPORTANT)
+
+Public, throwaway sandboxes so the app can be shown to people who have no account. Visiting `/demo` (or the button on `/login`) creates a private user seeded with ~118 sample transactions, grants Pro *features* for `DEMO_TTL_HOURS`, then deletes everything.
+
+**Sessions are never hand-minted.** Sandboxes use Better Auth's `anonymous` plugin, not a hand-rolled cookie. The cookie name is `__Secure-` prefixed whenever `baseURL` starts with `https://` (see `createCookieGetter` in better-auth), so a hand-signed cookie works on localhost and silently stops matching in production. Let the plugin set it.
+
+**Demo is a third `PlanId`, never a fake payment.** `getUserPlan` and `getBillingStatus` short-circuit on `isDemo` *before* querying `Payment`. Do not grant demo access by inserting a `status: 'paid'` row — that collection has a second reader, `claimDueRenewalReminders`, which would email a renewal notice to a throwaway address and count revenue nobody paid.
+
+**The per-sandbox AI limit is not a spend cap.** Sandbox creation is public, so N sandboxes buy N × the per-user allowance. The actual bound is the shared counter in `consumeChatQuota` keyed `__demo_global__`, capped by `DEMO_GLOBAL_CHAT_DAILY_CAP`.
+
+**Sandbox fields live on the user document** (`isDemo`, `demoExpiresAt`, plus the plugin's `isAnonymous`), stamped by `databaseHooks.user.create.before` in [src/lib/auth.ts](src/lib/auth.ts). Note the `after` hook keys off `isAnonymous`, **not** `isDemo` — the field added by the before-hook does not survive into the after-hook's argument, and checking it there silently skips seeding and leaves every sandbox with an empty dashboard.
+
+Expiry stops access immediately; deletion waits for `/api/cron/demo-cleanup`. With a daily schedule, worst-case residency for anything a visitor uploaded is roughly TTL + 24h — shorten the cron in `vercel.json` to tighten it.
 
 ### Database Models
 

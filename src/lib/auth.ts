@@ -1,7 +1,10 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
+import { anonymous } from "better-auth/plugins";
 import connectDB from "./mongodb";
 import mongoose from "mongoose";
+import { DEMO_EMAIL_DOMAIN, DEMO_USER_NAME, demoEnabled, demoExpiryFrom } from "./demo";
+import { demoCapacityReached, purgeDemoUser, seedDemoWorkspace } from "@/services/demo.service";
 
 // Ensure MongoDB is connected before initializing auth
 let authInstance: ReturnType<typeof betterAuth> | null = null;
@@ -27,6 +30,93 @@ async function getAuth() {
         google: {
           clientId: process.env.GOOGLE_CLIENT_ID as string,
           clientSecret: process.env.GOOGLE_CLIENT_SECRET as string,
+        },
+      },
+      user: {
+        // Declared so Better Auth persists them rather than dropping them as
+        // unknown keys. All three are `input: false` — they can only be set
+        // server-side, never by anything a client sends. That matters most for
+        // `isDemo`, which unlocks Pro features, and `isOnboarded`, which would
+        // otherwise let a caller skip onboarding by posting a flag.
+        additionalFields: {
+          isOnboarded: { type: "boolean", required: false, input: false, defaultValue: false },
+          isDemo: { type: "boolean", required: false, input: false, defaultValue: false },
+          demoExpiresAt: { type: "date", required: false, input: false },
+        },
+      },
+      databaseHooks: {
+        user: {
+          create: {
+            // Demo sandboxes are ordinary anonymous users with three extra
+            // fields stamped on at creation. Doing it here rather than in a
+            // follow-up write means a sandbox is never briefly visible in a
+            // half-provisioned state — no window where middleware sees a user
+            // with `isOnboarded: false` and bounces them to /onboarding.
+            before: async (user) => {
+              if (!user.isAnonymous) return;
+
+              // The kill switch and the capacity ceiling are enforced at the
+              // point of creation, not in a route wrapper, so they hold even
+              // for a caller hitting /api/auth/sign-in/anonymous directly.
+              if (!demoEnabled() || (await demoCapacityReached())) return false;
+
+              return {
+                data: {
+                  ...user,
+                  name: DEMO_USER_NAME,
+                  isDemo: true,
+                  isOnboarded: true,
+                  demoExpiresAt: demoExpiryFrom(),
+                },
+              };
+            },
+            after: async (user) => {
+              // Keyed on `isAnonymous`, not `isDemo`: the plugin sets the
+              // former on the record itself, while the latter is added by the
+              // before-hook above and does not survive into this callback's
+              // argument. Checking `isDemo` here silently skips seeding and
+              // leaves every sandbox with an empty dashboard.
+              if (!user.isAnonymous) return;
+              try {
+                await seedDemoWorkspace(user.id);
+              } catch (error) {
+                // An unseeded sandbox is an empty dashboard, not a broken
+                // session — let the visitor in and log it rather than failing
+                // sign-in outright.
+                console.error(`demo: failed to seed sandbox ${user.id}`, error);
+              }
+            },
+          },
+        },
+      },
+      plugins: [
+        anonymous({
+          // Produces temp-<id>@demo.invalid. `.invalid` is reserved by RFC 2606
+          // and can never receive mail, so no scheduled email can escape to a
+          // demo address even if one is ever generated for a sandbox.
+          emailDomainName: DEMO_EMAIL_DOMAIN,
+          generateName: () => DEMO_USER_NAME,
+          onLinkAccount: async ({ anonymousUser }) => {
+            // When a demo visitor signs in with Google, the plugin deletes the
+            // anonymous user row. Its seeded transactions would be left behind
+            // under a user id that no longer exists, invisible to the cleanup
+            // sweep. Discard them rather than migrating: carrying invented
+            // sample transactions into someone's real account corrupts it.
+            await purgeDemoUser(anonymousUser.user.id);
+          },
+        }),
+      ],
+      rateLimit: {
+        // Database-backed so the counters are shared across serverless
+        // instances; the in-memory default would reset on every cold start and
+        // effectively rate-limit nothing in production.
+        storage: "database",
+        customRules: {
+          // Sandbox creation writes a user plus ~120 transactions, so it is far
+          // more expensive than a normal auth call and gets a tighter budget.
+          // Better Auth only enables rate limiting in production by default,
+          // which is why this rule does not get in the way of local testing.
+          "/sign-in/anonymous": { window: 3600, max: 5 },
         },
       },
       secret: process.env.BETTER_AUTH_SECRET as string,

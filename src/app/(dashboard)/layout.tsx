@@ -3,6 +3,7 @@
 import { useSession } from "@/lib/auth-client";
 import { redirect } from "next/navigation";
 import LeftSidebar from "@/components/dashboard/LeftSidebar";
+import DemoBanner from "@/components/dashboard/DemoBanner";
 import AIAssistantPanel from "@/components/dashboard/AIAssistantPanel";
 import AIChatBubble from "@/components/dashboard/ai/AIChatBubble";
 import { AIChatProvider } from "@/components/dashboard/ai/AIChatContext";
@@ -34,12 +35,16 @@ export default function DashboardLayout({ children }: Props) {
     <QueryProvider>
       <AIChatProvider>
         <div
-          className="flex h-screen overflow-hidden"
+          className="flex flex-col h-screen overflow-hidden"
           style={{ backgroundColor: "var(--surface-subtle)", fontFamily: "var(--font-inter), Inter, sans-serif" }}
         >
-          <LeftSidebar session={session} />
-          {children}
-          <AIAssistantPanel />
+          {/* Renders null for everyone who is not in a demo sandbox. */}
+          <DemoBanner />
+          <div className="flex flex-1 overflow-hidden">
+            <LeftSidebar session={session} />
+            {children}
+            <AIAssistantPanel />
+          </div>
         </div>
         <AIChatBubble />
       </AIChatProvider>
