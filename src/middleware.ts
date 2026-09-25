@@ -24,7 +24,7 @@ export async function middleware(request: NextRequest) {
                         // without a session — creating one is the whole point —
                         // and it does its own session and kill-switch checks
                         // before anything is created.
-                        pathname.startsWith('/demo') ||
+                        pathname === '/demo' ||
                         pathname.startsWith('/privacy') ||
                         pathname.startsWith('/terms') ||
                         pathname.startsWith('/api/auth') ||

@@ -5,7 +5,11 @@
 //   node scripts/verify-demo-mode.mjs [baseUrl]
 
 import { chromium } from "playwright";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.argv[2] ?? "http://localhost:3000";
 
 const results = [];
@@ -122,6 +126,61 @@ check(
   new URL(page2.url()).pathname === "/login",
   `at ${new URL(page2.url()).pathname}`
 );
+
+// ── 9. An expired-but-unswept sandbox stays coherent ───────────────────────
+// Expiry marks a sandbox for deletion but does not end its session, so there
+// is a window up to one cron interval wide where it is expired and still
+// signed in. It previously downgraded to 'free' there, which stripped the demo
+// UI and offered to "renew" a Pro pass the visitor never had.
+const ctx3 = await browser.newContext();
+const page3 = await ctx3.newPage();
+page3.setDefaultNavigationTimeout(60_000);
+await page3.goto(`${BASE}/demo`, { waitUntil: "domcontentloaded" });
+await page3.waitForURL((u) => !u.pathname.startsWith("/demo"), { timeout: 30_000 }).catch(() => {});
+const expiredId = await page3.evaluate(async () =>
+  (await (await fetch("/api/auth/get-session")).json())?.user?.id
+);
+
+const { MongoClient, ObjectId } = await import("mongodb");
+const env = {};
+for (const line of fs.readFileSync(path.join(ROOT, ".env.local"), "utf8").split(/\r?\n/)) {
+  const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)$/);
+  if (m) env[m[1]] = m[2].trim();
+}
+const mongo = new MongoClient(env.MONGODB_URI);
+await mongo.connect();
+await mongo
+  .db(env.MONGODB_DB_NAME || "credit-management")
+  .collection("user")
+  .updateOne(
+    { _id: ObjectId.createFromHexString(expiredId) },
+    { $set: { demoExpiresAt: new Date(Date.now() - 60_000) } }
+  );
+await mongo.close();
+
+const expiredPlan = await page3.evaluate(async () => {
+  const r = await fetch("/api/billing/status", { cache: "no-store" });
+  return (await r.json())?.plan;
+});
+check("an expired sandbox still reports plan=demo", expiredPlan === "demo", `got "${expiredPlan}"`);
+
+await page3.goto(`${BASE}/billing`, { waitUntil: "domcontentloaded" });
+await page3.waitForFunction(() => !document.body.innerText.includes("Loading plan"), { timeout: 40_000 }).catch(() => {});
+await page3.waitForTimeout(1500);
+const expiredBody = await page3.locator("main").innerText();
+check(
+  "expired sandbox is not offered a Pro renewal",
+  !/Pro expired .* renew anytime/.test(expiredBody),
+  "billing still showed the lapsed-Pro copy"
+);
+check(
+  "expired sandbox still cannot reach checkout",
+  await page3
+    .getByRole("button", { name: /checkout is disabled in the demo/i })
+    .isDisabled()
+    .catch(() => false)
+);
+check("expired sandbox still shows the banner", (await page3.locator('[role="status"]').count()) === 1);
 
 console.log("\n--- console errors ---");
 console.log(consoleErrors.length ? consoleErrors.slice(0, 10).join("\n") : "none");

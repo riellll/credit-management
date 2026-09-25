@@ -125,13 +125,22 @@ export async function purgeDemoUser(userId: string): Promise<void> {
  * that one malformed row can't abort the whole sweep — a stuck sweep means
  * expired sandboxes accumulate indefinitely.
  */
+/** Most sandboxes one cron run will delete. Leftovers go to the next run. */
+const SWEEP_BATCH_SIZE = 500;
+
 export async function sweepExpiredDemoSandboxes(
   now: Date = new Date()
-): Promise<{ swept: number; failures: string[] }> {
+): Promise<{ swept: number; failures: string[]; more: boolean }> {
   await connectDB();
 
+  // Bounded because the active-sandbox ceiling only counts un-expired ones:
+  // if the cron misses a few runs, expired sandboxes accumulate past that
+  // limit with nothing holding the number down. A capped batch keeps one
+  // sweep's memory and runtime predictable; the leftovers go on the next run,
+  // which is why the caller is told whether any remain.
   const expired = await BetterAuthUser.find({ isDemo: true, demoExpiresAt: { $lte: now } })
     .select({ _id: 1 })
+    .limit(SWEEP_BATCH_SIZE)
     .lean();
 
   let swept = 0;
@@ -148,5 +157,5 @@ export async function sweepExpiredDemoSandboxes(
     }
   }
 
-  return { swept, failures };
+  return { swept, failures, more: expired.length === SWEEP_BATCH_SIZE };
 }

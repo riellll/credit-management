@@ -109,7 +109,9 @@ Public, throwaway sandboxes so the app can be shown to people who have no accoun
 
 **Sandbox fields live on the user document** (`isDemo`, `demoExpiresAt`, plus the plugin's `isAnonymous`), stamped by `databaseHooks.user.create.before` in [src/lib/auth.ts](src/lib/auth.ts). Note the `after` hook keys off `isAnonymous`, **not** `isDemo` — the field added by the before-hook does not survive into the after-hook's argument, and checking it there silently skips seeding and leaves every sandbox with an empty dashboard.
 
-Expiry stops access immediately; deletion waits for `/api/cron/demo-cleanup`. With a daily schedule, worst-case residency for anything a visitor uploaded is roughly TTL + 24h — shorten the cron in `vercel.json` to tighten it.
+**Expiry does not end a session — the sweep is what ends a sandbox.** `demoExpiresAt` only marks a sandbox for deletion; the Better Auth session still has days left on it, and nothing checks the timestamp per request. So a sandbox stays fully usable between its TTL and the next `/api/cron/demo-cleanup` run. `getUserPlan` therefore keeps returning `'demo'` past expiry on purpose: downgrading to `'free'` there stripped the demo UI from an account that was still a sandbox, offered to "renew" a Pro pass the visitor never had, and enabled an upgrade button that only 403s.
+
+The practical consequence is that the cron schedule, not `DEMO_TTL_HOURS`, sets how long anything a visitor uploaded actually persists — roughly TTL + the cron interval. Shorten the schedule in `vercel.json` to tighten it.
 
 ### Database Models
 

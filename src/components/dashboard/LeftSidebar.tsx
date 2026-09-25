@@ -174,10 +174,17 @@ export default function LeftSidebar({ session }: Props) {
   const handleExitDemo = async () => {
     setExiting(true);
     try {
-      await fetch("/api/demo/exit", { method: "POST" });
-    } finally {
-      window.location.href = "/login";
+      const res = await fetch("/api/demo/exit", { method: "POST" });
+      if (!res.ok) throw new Error(`exit failed: ${res.status}`);
+    } catch (error) {
+      // The purge is what ends the session, so if it failed the session is
+      // still live and navigating to /login would only bounce back through
+      // middleware — the button would look like it did nothing. Fall back to
+      // an ordinary sign-out; the sweep will collect the sandbox later.
+      console.error(error);
+      await signOut();
     }
+    window.location.href = "/login";
   };
 
   const isActive = (href: string) =>
@@ -363,7 +370,8 @@ export default function LeftSidebar({ session }: Props) {
         {/* Sign out — or, in a sandbox, tear the sandbox down entirely */}
         <button
           onClick={isDemo ? handleExitDemo : () => signOut()}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all"
+          disabled={exiting}
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg transition-all disabled:opacity-60"
           style={{ fontSize: "13px", color: "#EF4444" }}
           onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#FEF2F2")}
           onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}

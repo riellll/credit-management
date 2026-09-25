@@ -27,10 +27,13 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const { swept, failures } = await sweepExpiredDemoSandboxes();
+    const { swept, failures, more } = await sweepExpiredDemoSandboxes();
     const remaining = await countActiveDemoUsers();
 
-    return NextResponse.json({ swept, remaining, failures });
+    // `more` means the batch cap was hit and expired sandboxes are still
+    // waiting — worth noticing, because it means deletions are falling behind
+    // the rate sandboxes are being created.
+    return NextResponse.json({ swept, remaining, more, failures });
   } catch (error) {
     console.error('demo-cleanup: sweep failed', error);
     return NextResponse.json({ error: 'Sweep failed' }, { status: 500 });

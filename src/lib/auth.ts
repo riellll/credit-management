@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { anonymous } from "better-auth/plugins";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import connectDB from "./mongodb";
 import mongoose from "mongoose";
 import { DEMO_EMAIL_DOMAIN, DEMO_USER_NAME, demoEnabled, demoExpiryFrom } from "./demo";
@@ -43,6 +44,25 @@ async function getAuth() {
           isDemo: { type: "boolean", required: false, input: false, defaultValue: false },
           demoExpiresAt: { type: "date", required: false, input: false },
         },
+      },
+      hooks: {
+        // Turns "demo is off" and "demo is full" into honest HTTP statuses.
+        // The database hook below still enforces both, but it can only refuse
+        // by returning false, which the anonymous plugin surfaces as a 500 —
+        // a normal capacity limit would then read as an outage in logs and
+        // monitoring. This runs first and answers properly.
+        before: createAuthMiddleware(async (ctx) => {
+          if (ctx.path !== '/sign-in/anonymous') return;
+
+          if (!demoEnabled()) {
+            throw new APIError('NOT_FOUND', { message: 'Demo mode is not enabled.' });
+          }
+          if (await demoCapacityReached()) {
+            throw new APIError('SERVICE_UNAVAILABLE', {
+              message: 'The demo is at capacity right now. Please try again in a few minutes.',
+            });
+          }
+        }),
       },
       databaseHooks: {
         user: {

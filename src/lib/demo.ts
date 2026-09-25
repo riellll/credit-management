@@ -24,9 +24,15 @@ export const DEMO_EMAIL_DOMAIN = 'demo.invalid';
 /** Shown in the sidebar and the sandbox banner. */
 export const DEMO_USER_NAME = 'Demo User';
 
-function intFromEnv(raw: string | undefined, fallback: number): number {
+/**
+ * `min` matters for the ceilings below: with a minimum of 1, setting a cap to
+ * 0 is treated as invalid and falls back to the permissive default, so an
+ * operator trying to shut something off silently gets 200 or 300 instead. A
+ * limit must be allowed to be zero; a duration must not.
+ */
+function intFromEnv(raw: string | undefined, fallback: number, min = 1): number {
   const parsed = raw ? Number.parseInt(raw, 10) : NaN;
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+  return Number.isInteger(parsed) && parsed >= min ? parsed : fallback;
 }
 
 /**
@@ -45,7 +51,7 @@ export function demoTtlHours(): number {
 
 /** Ceiling on concurrent un-expired sandboxes, so storage can't run away. */
 export function demoMaxActiveUsers(): number {
-  return intFromEnv(process.env.DEMO_MAX_ACTIVE_USERS, 200);
+  return intFromEnv(process.env.DEMO_MAX_ACTIVE_USERS, 200, 0);
 }
 
 /**
@@ -56,7 +62,7 @@ export function demoMaxActiveUsers(): number {
  * bounds the Anthropic bill.
  */
 export function demoGlobalChatDailyCap(): number {
-  return intFromEnv(process.env.DEMO_GLOBAL_CHAT_DAILY_CAP, 300);
+  return intFromEnv(process.env.DEMO_GLOBAL_CHAT_DAILY_CAP, 300, 0);
 }
 
 /** The single ChatUsage key every demo sandbox increments in common. */

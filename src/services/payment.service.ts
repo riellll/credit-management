@@ -213,7 +213,14 @@ export async function getUserPlan(userId: string): Promise<PlanId> {
   // figures, it would email a renewal notice to a throwaway demo address.
   const demo = await getDemoState(userId);
   if (demo.isDemo) {
-    return demo.expiresAt && demo.expiresAt <= new Date() ? 'free' : 'demo';
+    // Stays 'demo' even once demoExpiresAt has passed. Expiry only marks a
+    // sandbox for deletion — it does not end the session, and the sweep that
+    // removes it runs on a schedule, so there is a window up to a full cron
+    // interval wide where an expired sandbox is still signed in. Downgrading
+    // to 'free' there stripped the demo UI while the account was still a
+    // sandbox: the banner vanished, billing offered to "renew" a Pro pass the
+    // visitor never had, and the upgrade button enabled itself only to 403.
+    return 'demo';
   }
 
   const paid = await Payment.exists({
@@ -251,7 +258,8 @@ export async function getBillingStatus(userId: string): Promise<BillingStatus> {
   const demo = await getDemoState(userId);
   if (demo.isDemo) {
     return {
-      plan: demo.expiresAt && demo.expiresAt <= new Date() ? 'free' : 'demo',
+      // 'demo' regardless of expiry, for the same reason as getUserPlan above.
+      plan: 'demo',
       // The product's real name. The demo state is carried by `plan` instead,
       // so the upgrade card can still describe what someone would actually buy.
       planName: PRO_PLAN.name,

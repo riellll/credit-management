@@ -170,8 +170,11 @@ function BillingContent() {
 
               {isDemo && billing.expiresAt && (
                 <p className="mt-4" style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
-                  Pro features are on for this demo. The sandbox and everything in it are
-                  deleted after {new Date(billing.expiresAt).toLocaleString()}.
+                  {new Date(billing.expiresAt) <= new Date()
+                    ? "This sandbox has expired. It and everything in it are being deleted shortly."
+                    : `Pro features are on for this demo. The sandbox and everything in it are deleted after ${new Date(
+                        billing.expiresAt
+                      ).toLocaleString()}.`}
                 </p>
               )}
               {isPro && billing.expiresAt && (
