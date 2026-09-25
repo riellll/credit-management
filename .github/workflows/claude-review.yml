@@ -47,10 +47,14 @@ jobs:
           # checklist CI applies is the same one a human follows and is
           # versioned alongside the code it describes.
           prompt: "/review ${{ github.repository }}/pull/${{ github.event.pull_request.number }}"
-          # The action starts the inline-comment MCP server only when
-          # --allowedTools names it here, even though the skill's own
-          # allowed-tools frontmatter already does.
+          # Headless runs enforce only this allowlist; the skill's own
+          # allowed-tools frontmatter grants nothing here. Keep the two in
+          # sync — with only the inline-comment tool listed, the git and
+          # file-reading calls the skill relies on were denied and the run
+          # burned its turn budget without posting anything. The action
+          # also starts the inline-comment MCP server only when this list
+          # names it.
           claude_args: |
-            --allowedTools "mcp__github_inline_comment__create_inline_comment"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Read,Grep,Glob,Bash(git diff:*),Bash(git log:*),Bash(git status:*)"
             --model claude-sonnet-5
-            --max-turns 30
+            --max-turns 50
