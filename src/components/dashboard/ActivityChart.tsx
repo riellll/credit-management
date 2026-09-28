@@ -1,14 +1,18 @@
 "use client";
 
+import { incomeOf, spendOf, type StatementType } from "@/lib/transactions";
+
 type Tx = {
   date?: string | null;
   amount?: number | null;
   title: string;
+  type?: StatementType;
 };
 
 type SavedTransaction = {
   id: string;
   data: Tx[];
+  type?: StatementType;
   createdAt: string;
 };
 
@@ -19,7 +23,9 @@ interface Props {
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function buildWeekData(savedTransactions: SavedTransaction[]) {
-  const allTxs = savedTransactions.flatMap((s) => s.data);
+  const allTxs = savedTransactions.flatMap((s) =>
+    s.data.map((t) => ({ ...t, type: t.type ?? s.type }))
+  );
   const income = new Array(7).fill(0);
   const spend = new Array(7).fill(0);
 
@@ -29,8 +35,12 @@ function buildWeekData(savedTransactions: SavedTransaction[]) {
     const d = new Date(tx.date);
     if (isNaN(d.getTime())) continue;
     const dow = (d.getDay() + 6) % 7; // 0=Mon
-    if (tx.amount && tx.amount > 0) income[dow] += tx.amount;
-    if (tx.amount && tx.amount < 0) spend[dow] += Math.abs(tx.amount);
+    // incomeOf/spendOf account for credit-card statements storing purchases
+    // (money out) as positive and payments (money in) as negative — the
+    // inverse of debit/cash. A raw amount-sign check misclassifies every
+    // credit-card row: purchases counted as income, payments as spend.
+    income[dow] += incomeOf(tx.amount, tx.type);
+    spend[dow] += spendOf(tx.amount, tx.type);
   }
 
   // If no data, show illustrative mock
