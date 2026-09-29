@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
-import { incomeOf, spendOf, type StatementType } from "@/lib/transactions";
+import { spendOf, spendByType, type StatementType } from "@/lib/transactions";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -24,7 +24,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   "Shopping": "#3B82F6",
   "Utilities": "#6B7280",
   "Health": "#EF4444",
-  "Income": "#10B981",
+  "Government": "#10B981",
   "Other": "#D1D5DB",
 };
 
@@ -57,52 +57,57 @@ function flattenTxs(statements: StatementGroup[]): Tx[] {
 }
 
 function buildDerivedData(allTxs: Tx[]) {
-  const totalIncome = allTxs.reduce((s, t) => s + incomeOf(t.amount, t.type), 0);
-  const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount, t.type), 0);
+  const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount), 0);
+  const bySource = spendByType(allTxs);
+  const cardTotal = bySource.credit_card;
+  const ownTotal = bySource.wallet + bySource.cash;
 
-  // Category breakdown (spending only)
+  // Category breakdown (every row is spending)
   const catMap: Record<string, number> = {};
   for (const tx of allTxs) {
-    const out = spendOf(tx.amount, tx.type);
+    const out = spendOf(tx.amount);
     if (out <= 0) continue;
     const cat = categorise(tx.title);
     catMap[cat] = (catMap[cat] ?? 0) + out;
   }
   const categoryMap = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
 
-  // Monthly income vs spend
-  const income = new Array(12).fill(0);
-  const spend = new Array(12).fill(0);
+  // Monthly spend, split by where it was spent from. There is no income
+  // series to compare against — Spendwise tracks outgoings only.
+  const card = new Array(12).fill(0);
+  const own = new Array(12).fill(0);
   for (const tx of allTxs) {
     if (!tx.date || !tx.amount) continue;
     const d = new Date(tx.date);
     if (isNaN(d.getTime())) continue;
     const m = d.getMonth();
-    income[m] += incomeOf(tx.amount, tx.type);
-    spend[m] += spendOf(tx.amount, tx.type);
+    if (tx.type === "credit_card") card[m] += spendOf(tx.amount);
+    else own[m] += spendOf(tx.amount);
   }
-  const hasData = income.some((v) => v > 0) || spend.some((v) => v > 0);
+  const hasData = card.some((v) => v > 0) || own.some((v) => v > 0);
   const monthlyData = hasData
-    ? { income, spend }
+    ? { card, own }
     : {
-        income: [3200, 3100, 3400, 3300, 3600, 3200, 3500, 3700, 3400, 3600, 3800, 4000],
-        spend:  [2100, 1900, 2300, 2000, 2500, 2100, 2400, 2300, 2000, 2200, 2600, 2800],
+        card: [2100, 1900, 2300, 2000, 2500, 2100, 2400, 2300, 2000, 2200, 2600, 2800],
+        own:  [1100, 1250, 980, 1400, 1150, 1320, 1050, 1480, 1230, 1100, 1390, 1210],
       };
 
-  return { allTxs, totalIncome, totalSpend, categoryMap, monthlyData };
+  return { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData };
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
-function RingChart({ spend, income }: { spend: number; income: number }) {
-  const total = spend + income || 1;
-  const spendPct = (spend / total) * 100;
-  const incomePct = (income / total) * 100;
+/** Total spend, split by where it was spent from. */
+function RingChart({ card, own }: { card: number; own: number }) {
+  const total = card + own || 1;
+  const ownPct = (own / total) * 100;
+  const cardPct = (card / total) * 100;
   const r = 54;
   const circ = 2 * Math.PI * r;
-  const spendDash = (spendPct / 100) * circ;
-  const incomeDash = (incomePct / 100) * circ;
+  const ownDash = (ownPct / 100) * circ;
+  const cardDash = (cardPct / 100) * circ;
   const gap = 3;
+  const grand = card + own;
 
   return (
     <svg width="140" height="140" viewBox="0 0 140 140">
@@ -110,7 +115,7 @@ function RingChart({ spend, income }: { spend: number; income: number }) {
       <circle
         cx="70" cy="70" r={r}
         fill="none" stroke="#36B76B" strokeWidth="14"
-        strokeDasharray={`${incomeDash - gap} ${circ - (incomeDash - gap)}`}
+        strokeDasharray={`${cardDash - gap} ${circ - (cardDash - gap)}`}
         strokeDashoffset={circ / 4}
         strokeLinecap="round"
         style={{ animation: "drawRing 1s ease-out 0.3s both", transformOrigin: "center" }}
@@ -118,14 +123,14 @@ function RingChart({ spend, income }: { spend: number; income: number }) {
       <circle
         cx="70" cy="70" r={r}
         fill="none" stroke="#F4A13A" strokeWidth="14"
-        strokeDasharray={`${spendDash - gap} ${circ - (spendDash - gap)}`}
-        strokeDashoffset={circ / 4 - incomeDash}
+        strokeDasharray={`${ownDash - gap} ${circ - (ownDash - gap)}`}
+        strokeDashoffset={circ / 4 - cardDash}
         strokeLinecap="round"
         style={{ animation: "drawRing 1s ease-out 0.5s both", transformOrigin: "center" }}
       />
-      <text x="70" y="65" textAnchor="middle" style={{ fontSize: "11px", fill: "var(--text-tertiary)", fontWeight: 500 }}>Net flow</text>
-      <text x="70" y="82" textAnchor="middle" style={{ fontSize: "15px", fill: income >= spend ? "#36B76B" : "#EF4444", fontWeight: 700 }}>
-        {income >= spend ? "+" : "-"}₱{Math.abs(income - spend) >= 1000 ? `${(Math.abs(income - spend) / 1000).toFixed(1)}K` : Math.abs(income - spend).toFixed(0)}
+      <text x="70" y="65" textAnchor="middle" style={{ fontSize: "11px", fill: "var(--text-tertiary)", fontWeight: 500 }}>Total spend</text>
+      <text x="70" y="82" textAnchor="middle" style={{ fontSize: "15px", fill: "var(--text-primary)", fontWeight: 700 }}>
+        ₱{grand >= 1000 ? `${(grand / 1000).toFixed(1)}K` : grand.toFixed(0)}
       </text>
     </svg>
   );
@@ -196,7 +201,7 @@ function InfoDot({ text, align = "right" }: { text: string; align?: "left" | "ri
 
 // ─── Main export ──────────────────────────────────────────────────────────────
 
-type PaymentView = "all" | "credit_card";
+type PaymentView = "all" | StatementType;
 type MonthFilter = number | "all";
 
 export default function AnalyticsCharts({ statements }: { statements: StatementGroup[] }) {
@@ -218,7 +223,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
 
   const filteredTxs = useMemo(() => {
     return everyTx.filter((tx) => {
-      if (view === "credit_card" && tx.type !== "credit_card") return false;
+      if (view !== "all" && tx.type !== view) return false;
       if (month !== "all") {
         if (!tx.date) return false;
         const d = new Date(tx.date);
@@ -228,15 +233,15 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
     });
   }, [everyTx, view, month]);
 
-  const { allTxs, totalIncome, totalSpend, categoryMap, monthlyData } = useMemo(
+  const { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData } = useMemo(
     () => buildDerivedData(filteredTxs),
     [filteredTxs]
   );
 
-  const maxMonthly = Math.max(...monthlyData.income, ...monthlyData.spend, 1);
+  const maxMonthly = Math.max(...monthlyData.card, ...monthlyData.own, 1);
   const chartH = 140;
   const topCategory = categoryMap[0];
-  const savingsRate = totalIncome > 0 ? Math.max(0, ((totalIncome - totalSpend) / totalIncome) * 100) : 0;
+  const cardShare = totalSpend > 0 ? (cardTotal / totalSpend) * 100 : 0;
 
   return (
     <>
@@ -269,7 +274,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         >
           {([
             { key: "all", label: "All spend" },
-            { key: "credit_card", label: "Credit card only" },
+            { key: "credit_card", label: "Credit card" },
+            { key: "wallet", label: "Wallet" },
+            { key: "cash", label: "Cash" },
           ] as const).map((opt) => {
             const active = view === opt.key;
             return (
@@ -332,17 +339,17 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           style={{ position: "relative", backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
         >
           <span style={{ position: "absolute", top: "12px", right: "12px" }}>
-            <InfoDot text="Money in minus money out. In this expense-only view it's essentially your total spend for the selected filters (shown negative)." />
+            <InfoDot text="Everything you spent for the selected filters, split by where it came from: borrowed on a credit card, or paid out of a wallet or cash." />
           </span>
-          <RingChart spend={totalSpend} income={totalIncome} />
+          <RingChart card={cardTotal} own={ownTotal} />
           <div className="flex items-center gap-4 mt-3">
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
-              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Payments</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Credit Card</span>
             </div>
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Purchases</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Wallet &amp; Cash</span>
             </div>
           </div>
         </div>
@@ -350,9 +357,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         {/* Stat cards */}
         <div className="col-span-2 grid grid-cols-2 gap-4">
           {[
-            { label: "Total Credits", value: fmt(totalIncome), sub: `${allTxs.filter(t => incomeOf(t.amount, t.type) > 0).length} credits`, color: "#36B76B", info: "Money coming in — e.g. credit-card payments or refunds. Usually 0 here, since this app tracks expenses." },
-            { label: "Total Debits", value: fmt(totalSpend), sub: `${allTxs.filter(t => spendOf(t.amount, t.type) > 0).length} debits`, color: "#F4A13A", info: "Total money spent across the selected payment method and month." },
-            { label: "Credit Rate", value: `${savingsRate.toFixed(1)}%`, sub: "of total credits remaining", color: savingsRate >= 20 ? "#36B76B" : "#F4A13A", info: "Share of money-in left after spending: (credits − debits) ÷ credits. 0% when there's no income." },
+            { label: "Total Spend", value: fmt(totalSpend), sub: `${allTxs.filter(t => spendOf(t.amount) > 0).length} transactions`, color: "#F4A13A", info: "Everything you spent across the selected source and month." },
+            { label: "On Credit Card", value: fmt(cardTotal), sub: "borrowed", color: "#36B76B", info: "Spending charged to a credit card — money you owe rather than money you had." },
+            { label: "Card Share", value: `${cardShare.toFixed(1)}%`, sub: "of total spend", color: cardShare >= 50 ? "#F4A13A" : "#36B76B", info: "Proportion of your spending that went on a credit card rather than a wallet or cash." },
             { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6", info: "The category you spent the most on, with the amount that went to it." },
           ].map((s) => (
             <div
@@ -379,16 +386,16 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         <div className="flex items-center justify-between mb-5">
           <div>
             <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Monthly Overview</p>
-            <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>Credits vs debits by month</p>
+            <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>Spend by month, split by source</p>
           </div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
-              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Payments</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Credit Card</span>
             </div>
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Purchases</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Wallet &amp; Cash</span>
             </div>
           </div>
         </div>
@@ -406,27 +413,27 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           <div className="flex-1 flex flex-col">
             <div className="flex items-end justify-between" style={{ height: `${chartH}px`, gap: "4px" }}>
               {MONTHS.map((month, i) => {
-                const incomeH = Math.max(3, (monthlyData.income[i] / maxMonthly) * chartH);
-                const spendH = Math.max(3, (monthlyData.spend[i] / maxMonthly) * chartH);
+                const cardH = Math.max(3, (monthlyData.card[i] / maxMonthly) * chartH);
+                const ownH = Math.max(3, (monthlyData.own[i] / maxMonthly) * chartH);
                 return (
                   <div key={month} className="flex-1 flex items-end justify-center gap-[2px]">
                     <div
                       style={{
-                        width: "10px", height: `${incomeH}px`,
+                        width: "10px", height: `${cardH}px`,
                         backgroundColor: "#36B76B", borderRadius: "2px 2px 0 0",
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.2 + i * 0.05}s both`,
                       }}
-                      title={`${month} credits: ${fmt(monthlyData.income[i])}`}
+                      title={`${month} credit card: ${fmt(monthlyData.card[i])}`}
                     />
                     <div
                       style={{
-                        width: "10px", height: `${spendH}px`,
+                        width: "10px", height: `${ownH}px`,
                         backgroundColor: "#F4A13A", borderRadius: "2px 2px 0 0",
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.25 + i * 0.05}s both`,
                       }}
-                      title={`${month} debits: ${fmt(monthlyData.spend[i])}`}
+                      title={`${month} wallet & cash: ${fmt(monthlyData.own[i])}`}
                     />
                   </div>
                 );
@@ -450,7 +457,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
       >
         <div className="mb-5">
           <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Spending by Category</p>
-          <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>Breakdown of debit transactions</p>
+          <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>Breakdown of everything you spent</p>
         </div>
 
         {categoryMap.length === 0 ? (

@@ -1,8 +1,10 @@
 "use client";
 
+import type { StatementType } from "@/lib/transactions";
+
 interface Props {
   totalSpend: number;
-  totalIncome: number;
+  bySource: Record<StatementType, number>;
   txCount: number;
 }
 
@@ -69,7 +71,7 @@ function MetricCard({ title, value, trend, icon, iconBg, delay }: MetricCardProp
   );
 }
 
-export default function MetricGrid({ totalSpend, totalIncome, txCount }: Props) {
+export default function MetricGrid({ totalSpend, bySource, txCount }: Props) {
   const fmt = (n: number) => {
     if (n >= 1_000_000) return `₱${(n / 1_000_000).toFixed(1)}M`;
     if (n >= 1_000) return `₱${(n / 1_000).toFixed(1)}K`;
@@ -86,25 +88,25 @@ export default function MetricGrid({ totalSpend, totalIncome, txCount }: Props) 
       `}</style>
       <div className="grid grid-cols-3 gap-4 mb-5">
         <MetricCard
-          title="Total Credits"
-          value={fmt(totalIncome)}
-          trend={12}
+          title="Total Spend"
+          value={fmt(totalSpend)}
+          trend={-5}
           delay="0.05s"
-          iconBg="rgba(54,183,107,0.12)"
+          iconBg="rgba(244,161,58,0.12)"
           icon={
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#36B76B" strokeWidth="2">
-              <path d="M20 11H4M20 7H4M7 21V4a1 1 0 0 1 1-1h4a1 1 0 0 1 0 12H7" />
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F4A13A" strokeWidth="2">
+              <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
             </svg>
           }
         />
         <MetricCard
-          title="Total Debits"
-          value={fmt(totalSpend)}
-          trend={-5}
+          title="On Credit Card"
+          value={fmt(bySource.credit_card)}
+          trend={12}
           delay="0.1s"
-          iconBg="rgba(244,161,58,0.12)"
+          iconBg="rgba(54,183,107,0.12)"
           icon={
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F4A13A" strokeWidth="2">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#36B76B" strokeWidth="2">
               <rect x="2" y="5" width="20" height="14" rx="2" />
               <line x1="2" y1="10" x2="22" y2="10" />
             </svg>

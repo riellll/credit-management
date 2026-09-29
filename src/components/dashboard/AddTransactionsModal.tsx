@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 
-type TxType = "debit" | "cash";
+type TxType = "wallet" | "cash";
 
 type Row = {
   date: string;
@@ -26,7 +26,7 @@ function emptyRow(): Row {
     date: new Date().toISOString().split("T")[0],
     description: "",
     amount: "",
-    type: "debit",
+    type: "wallet",
   };
 }
 
@@ -205,7 +205,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                   onChange={(e) => updateRow(i, { type: e.target.value as TxType })}
                   style={{ ...selectStyle, width: "120px" }}
                 >
-                  <option value="debit">Debit</option>
+                  <option value="wallet">Wallet</option>
                   <option value="cash">Cash</option>
                 </select>
                 <button

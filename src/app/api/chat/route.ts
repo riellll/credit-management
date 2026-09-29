@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { auth } from '@/lib/auth';
 import { getTransactionsByUser } from '@/services/transaction.service';
 import { consumeChatQuota } from '@/services/usage.service';
-import { signedFlow, incomeOf, spendOf } from '@/lib/transactions';
+import { spendOf, spendByType, statementTypeLabel } from '@/lib/transactions';
 
 const client = new Anthropic();
 
@@ -56,10 +56,11 @@ const proposeTransactionTool: Anthropic.Tool = {
       },
       type: {
         type: 'string',
-        enum: ['debit', 'cash'],
+        enum: ['wallet', 'cash'],
         description:
-          "How it was paid: 'cash' if paid in cash or unclear, 'debit' if paid by debit card or " +
-          'bank transfer. Never use this for credit card purchases.',
+          "Where the money was spent from: 'cash' if paid in cash or unclear, 'wallet' if paid " +
+          'from an e-wallet balance (Maya, GCash) or a bank transfer. Never use this for credit ' +
+          'card purchases — those come from uploaded statements.',
       },
     },
     required: ['date', 'description', 'amount', 'type'],
@@ -68,18 +69,14 @@ const proposeTransactionTool: Anthropic.Tool = {
 
 function buildSystemPrompt(transactions: Awaited<ReturnType<typeof getTransactionsByUser>>): string {
   const allTxs = transactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type })));
-  const totalCredits = allTxs.reduce((sum, t) => sum + incomeOf(t.amount, t.type), 0);
-  const totalDebits = allTxs.reduce((sum, t) => sum + spendOf(t.amount, t.type), 0);
-  const net = totalCredits - totalDebits;
+  const totalSpend = allTxs.reduce((sum, t) => sum + spendOf(t.amount), 0);
+  const bySource = spendByType(allTxs);
 
-  // Present a normalized signed amount: positive = money in, negative = money out,
-  // regardless of whether the source was a debit or credit-card statement.
+  // Every row is spending. The only axis that varies is where it was spent
+  // from, so that is what each line carries.
   const txLines = allTxs
     .slice(0, 500) // cap at 500 rows to stay within context limits
-    .map((t) => {
-      const flow = signedFlow(t.amount, t.type);
-      return `${t.date ?? 'unknown'} | ${t.title} | ${flow >= 0 ? '+' : '-'}₱${Math.abs(flow).toFixed(2)}`;
-    })
+    .map((t) => `${t.date ?? 'unknown'} | ${t.title} | ₱${spendOf(t.amount).toFixed(2)} | ${statementTypeLabel(t.type)}`)
     .join('\n');
 
   const statementList = transactions
@@ -96,19 +93,21 @@ ${today}
 ## User's Financial Summary
 - Total statements uploaded: ${transactions.length}
 - Total transactions: ${allTxs.length}
-- Total credits (money in): ₱${totalCredits.toFixed(2)}
-- Total debits (money out): ₱${totalDebits.toFixed(2)}
-- Net flow: ${net >= 0 ? '+' : ''}₱${net.toFixed(2)}
+- Total spend: ₱${totalSpend.toFixed(2)}
+- Spent on credit card: ₱${bySource.credit_card.toFixed(2)}
+- Spent from wallet: ₱${bySource.wallet.toFixed(2)}
+- Spent in cash: ₱${bySource.cash.toFixed(2)}
 
 ## Uploaded Statements
 ${statementList || 'No statements uploaded yet.'}
 
 ## Transaction Data
-Each row: DATE | DESCRIPTION | AMOUNT. The amount is already normalized to the user's
-cash flow: **positive (+) = money IN** (income, credits, card payments, refunds),
-**negative (-) = money OUT** (spending, expenses, debits, card purchases). This holds
-for both bank/debit statements and credit-card statements — so when the user asks about
-"expenses" or "spending", look at the negative (money-out) rows.
+Each row: DATE | DESCRIPTION | AMOUNT | SOURCE. **Every row is money the user spent** —
+Spendwise does not track income, deposits or received money, so there are no incoming
+rows and no net-flow figure to report. The amount is always a positive figure spent.
+SOURCE says where it was spent from: Credit Card (borrowed), Wallet (e-money balance)
+or Cash. If the user asks about income, savings or net flow, say plainly that Spendwise
+tracks spending only.
 
 ${txLines || 'No transactions available yet.'}
 

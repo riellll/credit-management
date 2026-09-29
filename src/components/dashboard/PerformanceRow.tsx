@@ -1,8 +1,10 @@
 "use client";
 
+import type { StatementType } from "@/lib/transactions";
+
 interface Props {
   totalSpend: number;
-  totalIncome: number;
+  bySource: Record<StatementType, number>;
 }
 
 interface ProgressBarProps {
@@ -115,10 +117,12 @@ function PerformanceCard({
   );
 }
 
-export default function PerformanceRow({ totalSpend, totalIncome }: Props) {
-  const net = totalIncome - totalSpend;
-  const savingsRate = totalIncome > 0 ? (net / totalIncome) * 100 : 0;
-  const spendRate = totalIncome > 0 ? (totalSpend / totalIncome) * 100 : 0;
+export default function PerformanceRow({ totalSpend, bySource }: Props) {
+  // Spendwise tracks spending only, so there is no income to rate savings
+  // against. What the two cards answer instead is where the money came from:
+  // borrowed on the card, or paid out of funds already held.
+  const ownFunds = bySource.wallet + bySource.cash;
+  const share = (value: number) => (totalSpend > 0 ? (value / totalSpend) * 100 : 0);
 
   const fmtPct = (v: number) => `${Math.max(0, v).toFixed(0)}%`;
 
@@ -135,34 +139,34 @@ export default function PerformanceRow({ totalSpend, totalIncome }: Props) {
       `}</style>
       <div className="grid grid-cols-2 gap-4 mb-5">
         <PerformanceCard
-          title="Growth"
-          mainValue={fmtPct(savingsRate)}
-          statusLabel="Healthy"
+          title="Credit Card"
+          mainValue={fmtPct(share(bySource.credit_card))}
+          statusLabel="Borrowed"
           statusColor="#36B76B"
           statusDot="#36B76B"
-          bar1Label="Credit Rate"
-          bar1Value={Math.max(0, net)}
-          bar1Max={Math.max(totalIncome, 1)}
+          bar1Label="Credit Card"
+          bar1Value={bySource.credit_card}
+          bar1Max={Math.max(totalSpend, 1)}
           bar1Color="#36B76B"
-          bar2Label="Benchmark (20%)"
-          bar2Value={20}
-          bar2Max={100}
+          bar2Label="Wallet & Cash"
+          bar2Value={ownFunds}
+          bar2Max={Math.max(totalSpend, 1)}
           bar2Color="#F4A13A"
           delay="0.25s"
         />
         <PerformanceCard
-          title="Retention"
-          mainValue={fmtPct(spendRate)}
-          statusLabel="Stable"
+          title="Own Funds"
+          mainValue={fmtPct(share(ownFunds))}
+          statusLabel="Wallet & cash"
           statusColor="#F4A13A"
           statusDot="#F4A13A"
-          bar1Label="Debit Rate"
-          bar1Value={totalSpend}
-          bar1Max={Math.max(totalIncome, 1)}
+          bar1Label="Wallet"
+          bar1Value={bySource.wallet}
+          bar1Max={Math.max(totalSpend, 1)}
           bar1Color="#36B76B"
-          bar2Label="Target Limit (80%)"
-          bar2Value={80}
-          bar2Max={100}
+          bar2Label="Cash"
+          bar2Value={bySource.cash}
+          bar2Max={Math.max(totalSpend, 1)}
           bar2Color="#F4A13A"
           delay="0.3s"
         />

@@ -1,14 +1,18 @@
 "use client";
 
+import { spendOf, type StatementType } from "@/lib/transactions";
+
 type Tx = {
   date?: string | null;
   amount?: number | null;
   title: string;
+  type?: StatementType;
 };
 
 type SavedTransaction = {
   id: string;
   data: Tx[];
+  type?: StatementType;
   createdAt: string;
 };
 
@@ -19,9 +23,12 @@ interface Props {
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 function buildWeekData(savedTransactions: SavedTransaction[]) {
-  const allTxs = savedTransactions.flatMap((s) => s.data);
-  const income = new Array(7).fill(0);
-  const spend = new Array(7).fill(0);
+  const allTxs = savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type })));
+  // Every row is spending, so the two series split by *source* rather than by
+  // direction. Reading the old sign here left the second bar permanently at
+  // zero once amounts became positive magnitudes.
+  const card = new Array(7).fill(0);
+  const own = new Array(7).fill(0);
 
   for (const tx of allTxs) {
     if (!tx.date) continue;
@@ -29,24 +36,24 @@ function buildWeekData(savedTransactions: SavedTransaction[]) {
     const d = new Date(tx.date);
     if (isNaN(d.getTime())) continue;
     const dow = (d.getDay() + 6) % 7; // 0=Mon
-    if (tx.amount && tx.amount > 0) income[dow] += tx.amount;
-    if (tx.amount && tx.amount < 0) spend[dow] += Math.abs(tx.amount);
+    if (tx.type === "credit_card") card[dow] += spendOf(tx.amount);
+    else own[dow] += spendOf(tx.amount);
   }
 
   // If no data, show illustrative mock
-  const hasData = income.some((v) => v > 0) || spend.some((v) => v > 0);
+  const hasData = card.some((v) => v > 0) || own.some((v) => v > 0);
   if (!hasData) {
     return {
-      income: [1800, 3200, 2100, 4500, 3800, 1200, 800],
-      spend: [900, 1500, 1800, 2200, 1600, 600, 400],
+      card: [1800, 3200, 2100, 4500, 3800, 1200, 800],
+      own: [900, 1500, 1800, 2200, 1600, 600, 400],
     };
   }
-  return { income, spend };
+  return { card, own };
 }
 
 export default function ActivityChart({ savedTransactions }: Props) {
-  const { income, spend } = buildWeekData(savedTransactions);
-  const max = Math.max(...income, ...spend, 1);
+  const { card, own } = buildWeekData(savedTransactions);
+  const max = Math.max(...card, ...own, 1);
   const chartH = 180;
 
   const yLabels = [0, 1250, 2500, 3750, 5000];
@@ -78,11 +85,11 @@ export default function ActivityChart({ savedTransactions }: Props) {
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5">
             <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
-            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Credits</span>
+            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Credit Card</span>
           </div>
           <div className="flex items-center gap-1.5">
             <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Debits</span>
+            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Wallet &amp; Cash</span>
           </div>
         </div>
       </div>
@@ -102,33 +109,33 @@ export default function ActivityChart({ savedTransactions }: Props) {
         <div className="flex-1 flex flex-col">
           <div className="flex items-end justify-between" style={{ height: `${chartH}px`, gap: "8px" }}>
             {DAYS.map((day, i) => {
-              const incomeH = Math.max(4, (income[i] / max) * chartH);
-              const spendH = Math.max(4, (spend[i] / max) * chartH);
+              const cardH = Math.max(4, (card[i] / max) * chartH);
+              const ownH = Math.max(4, (own[i] / max) * chartH);
               return (
                 <div key={day} className="flex-1 flex items-end justify-center gap-[3px]" style={{ animationDelay: `${0.3 + i * 0.1}s` }}>
-                  {/* Income bar */}
+                  {/* Credit card */}
                   <div
                     style={{
                       width: "14px",
-                      height: `${incomeH}px`,
+                      height: `${cardH}px`,
                       backgroundColor: "#36B76B",
                       borderRadius: "3px 3px 0 0",
                       transformOrigin: "bottom",
                       animation: `growUp 0.6s ease-out ${0.3 + i * 0.1}s both`,
                     }}
-                    title={`Credits: ₱${income[i].toFixed(0)}`}
+                    title={`Credit card: ₱${card[i].toFixed(0)}`}
                   />
-                  {/* Spend bar */}
+                  {/* Wallet & cash */}
                   <div
                     style={{
                       width: "14px",
-                      height: `${spendH}px`,
+                      height: `${ownH}px`,
                       backgroundColor: "#F4A13A",
                       borderRadius: "3px 3px 0 0",
                       transformOrigin: "bottom",
                       animation: `growUp 0.6s ease-out ${0.35 + i * 0.1}s both`,
                     }}
-                    title={`Debits: ₱${spend[i].toFixed(0)}`}
+                    title={`Wallet & cash: ₱${own[i].toFixed(0)}`}
                   />
                 </div>
               );

@@ -5,12 +5,26 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import DemoUploadNotice from "@/components/dashboard/DemoUploadNotice";
+import { STATEMENT_TYPES, statementTypeLabel, type StatementType } from "@/lib/transactions";
 
 type ParsedTx = {
   date?: string | null;
   post?: string | null;
   title: string;
   amount?: number | null;
+};
+
+type SkippedRow = {
+  date: string | null;
+  title: string;
+  amount: number;
+  reason: "payment" | "refund" | "incoming";
+};
+
+const SKIP_REASON: Record<SkippedRow["reason"], string> = {
+  payment: "Paying a card bill moves money between your own accounts — the purchases already record the spending.",
+  refund: "Refunds are money coming back, which Spendwise does not track.",
+  incoming: "Money received. Spendwise tracks spending only.",
 };
 
 type UploadState = "idle" | "uploading" | "parsed" | "saving" | "saved" | "error";
@@ -30,13 +44,29 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   const [transactions, setTransactions] = useState<ParsedTx[]>([]);
   const [errorMsg, setErrorMsg] = useState("");
   const [statementName, setStatementName] = useState("");
-  const [statementType, setStatementType] = useState<"credit_card" | "debit">("debit");
+  const [statementType, setStatementType] = useState<StatementType>("wallet");
+  const [skipped, setSkipped] = useState<SkippedRow[]>([]);
+  const [savedNote, setSavedNote] = useState("");
+
+  /**
+   * Rename a parsed row before saving.
+   *
+   * Maya wallet statements label every bill `Paid bill — Pay with PayMaya
+   * Wallet Bills Pay`, whatever the biller was, so without this the analytics
+   * page files all of them under "Other". Categories are derived from the
+   * title, so renaming one to "Meralco" is what puts it in Utilities.
+   */
+  function renameTransaction(index: number, title: string) {
+    setTransactions((prev) => prev.map((tx, i) => (i === index ? { ...tx, title } : tx)));
+  }
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0] ?? null;
     setFile(f);
     setState("idle");
     setTransactions([]);
+    setSkipped([]);
+    setSavedNote("");
     if (f) setStatementName(`Statement_${new Date().toISOString().split("T")[0]}`);
   }
 
@@ -51,7 +81,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Parse failed");
       setTransactions(json.transactions ?? []);
-      setStatementType(json.statementType ?? "debit");
+      setStatementType(json.statementType ?? "wallet");
+      setSkipped(json.skipped ?? []);
       setState("parsed");
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -60,7 +91,9 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   }
 
   async function handleSave() {
-    if (!transactions.length || !sessionData?.user?.id) return;
+    if (!sessionData?.user?.id) return;
+    if (!transactions.length) return;
+
     setState("saving");
     setErrorMsg("");
     try {
@@ -75,6 +108,10 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Save failed");
+      const duplicates = json.transaction?.duplicates ?? 0;
+      const parts = [`${json.transaction?.inserted ?? transactions.length} saved`];
+      if (duplicates > 0) parts.push(`${duplicates} already imported`);
+      setSavedNote(parts.join(" · "));
       setState("saved");
       await invalidateTransactions(queryClient, sessionData.user.id);
       router.refresh(); // keep the analytics server component in sync
@@ -86,6 +123,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   }
 
   const isLoading = state === "uploading" || state === "saving";
+
 
   return (
     /* Backdrop */
@@ -194,11 +232,77 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             </div>
           )}
 
+          {/* Spending source. Detection is a guess — Maya issues both wallet
+              and credit-card statements under near-identical headers — and a
+              wrong guess files the spending under the wrong account with no
+              way to correct it after saving. */}
+          {state === "parsed" && (
+            <div style={{ marginBottom: "16px" }}>
+              <label
+                htmlFor="statement-source"
+                style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)", display: "block", marginBottom: "6px" }}
+              >
+                Spent From
+              </label>
+              <select
+                id="statement-source"
+                value={statementType}
+                onChange={(e) => setStatementType(e.target.value as StatementType)}
+                style={{
+                  width: "100%",
+                  padding: "8px 12px",
+                  fontSize: "13px",
+                  border: "1px solid var(--border-base)",
+                  borderRadius: "8px",
+                  outline: "none",
+                  color: "var(--text-primary)",
+                  backgroundColor: "var(--surface)",
+                }}
+              >
+                {STATEMENT_TYPES.map((t) => (
+                  <option key={t} value={t}>{statementTypeLabel(t)}</option>
+                ))}
+              </select>
+              <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "5px" }}>
+                Detected from the PDF — change it if this is wrong.
+              </p>
+            </div>
+          )}
+
+          {/* Rows that moved money but are not spending. Shown so a missing
+              row never reads as a parser failure. */}
+          {state === "parsed" && skipped.length > 0 && (
+            <div
+              style={{
+                marginBottom: "16px",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                border: "1px solid var(--border-base)",
+                backgroundColor: "var(--surface-subtle)",
+              }}
+            >
+              <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "4px" }}>
+                {skipped.length} row{skipped.length === 1 ? "" : "s"} not counted as spending
+              </p>
+              {[...new Set(skipped.map((r) => r.reason))].map((reason) => (
+                <p key={reason} style={{ fontSize: "11px", color: "var(--text-tertiary)", marginBottom: "6px" }}>
+                  {SKIP_REASON[reason]}
+                </p>
+              ))}
+              {skipped.map((row, i) => (
+                <p key={i} style={{ fontSize: "11.5px", color: "var(--text-medium)" }}>
+                  {row.date ?? "—"} · {row.title} · ₱{row.amount.toLocaleString("en-PH", { minimumFractionDigits: 2 })} ({row.reason})
+                </p>
+              ))}
+            </div>
+          )}
+
           {/* Parsed transactions preview */}
           {transactions.length > 0 && (
             <div>
               <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "8px" }}>
                 {transactions.length} transaction{transactions.length !== 1 ? "s" : ""} found
+
               </p>
               <div
                 style={{
@@ -219,13 +323,41 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                     }}
                   >
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <p className="truncate" style={{ color: "var(--text-primary)", fontWeight: 500 }}>{tx.title}</p>
+                      <input
+                        id={`tx-title-${i}`}
+                        value={tx.title}
+                        onChange={(e) => renameTransaction(i, e.target.value)}
+                        aria-label={`Description for transaction ${i + 1}`}
+                        style={{
+                          width: "100%",
+                          padding: "2px 6px",
+                          marginLeft: "-6px",
+                          fontSize: "13px",
+                          fontWeight: 500,
+                          color: "var(--text-primary)",
+                          backgroundColor: "transparent",
+                          border: "1px solid transparent",
+                          borderRadius: "6px",
+                          outline: "none",
+                        }}
+                        onFocus={(e) => {
+                          e.currentTarget.style.borderColor = "#36B76B";
+                          e.currentTarget.style.backgroundColor = "var(--surface)";
+                        }}
+                        onBlur={(e) => {
+                          e.currentTarget.style.borderColor = "transparent";
+                          e.currentTarget.style.backgroundColor = "transparent";
+                          if (!e.currentTarget.value.trim()) renameTransaction(i, "Untitled transaction");
+                        }}
+                      />
                       <p style={{ color: "var(--text-tertiary)", fontSize: "11px" }}>{tx.date ?? "—"}</p>
                     </div>
                     <span
                       style={{
                         fontWeight: 600,
-                        color: tx.amount != null && tx.amount < 0 ? "#EF4444" : "#36B76B",
+                        // Every parsed row is spending, so there is no second
+                        // colour to switch to.
+                        color: "#F4A13A",
                         marginLeft: "12px",
                         whiteSpace: "nowrap",
                       }}
@@ -252,7 +384,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                 <polyline points="20 6 9 17 4 12" />
               </svg>
-              Statement saved successfully!
+              {savedNote || "Statement saved successfully!"}
             </div>
           )}
         </div>
@@ -310,16 +442,16 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
           {(state === "parsed" || state === "saving") && (
             <button
               onClick={handleSave}
-              disabled={isLoading}
+              disabled={isLoading || transactions.length === 0}
               style={{
                 padding: "8px 18px",
                 fontSize: "13px",
                 fontWeight: 500,
                 color: "#FFFFFF",
-                backgroundColor: isLoading ? "#9CA3AF" : "#36B76B",
+                backgroundColor: isLoading || transactions.length === 0 ? "#9CA3AF" : "#36B76B",
                 border: "none",
                 borderRadius: "8px",
-                cursor: isLoading ? "not-allowed" : "pointer",
+                cursor: isLoading || transactions.length === 0 ? "not-allowed" : "pointer",
                 display: "flex",
                 alignItems: "center",
                 gap: "6px",

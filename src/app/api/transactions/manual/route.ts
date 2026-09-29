@@ -3,7 +3,7 @@ import { requireSession } from '@/lib/authz';
 import { createManualTransactions, type ManualTxInput } from '@/services/transaction.service';
 
 // Manual entries are non-card spend only; credit_card comes from PDF uploads.
-const VALID_TYPES = ['debit', 'cash'] as const;
+const VALID_TYPES = ['wallet', 'cash'] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function POST(request: NextRequest) {

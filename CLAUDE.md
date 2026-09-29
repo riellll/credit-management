@@ -88,6 +88,7 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `verify-billing-refresh.mjs` | Regression test for the stale-plan cache bug |
 | `verify-demo-mode.mjs` | Walks the whole demo sandbox flow — 18 checks, no session needed |
 | `expire-demo-sandboxes.mjs` | Back-dates every sandbox so the cleanup cron has something to sweep |
+| `migrate-to-spending-model.mjs` | One-off: `debit`→`wallet`, positive amounts, backfills `fingerprint` |
 
 Google blocks sign-in from automation-controlled browsers, so **never try to drive the OAuth flow from Playwright** — seed a session with `seed-test-session.mjs` instead. PayMongo likewise can't reach `localhost`, so payments need `simulate-paymongo-webhook.mjs` to confirm.
 
@@ -99,7 +100,7 @@ Demo mode is the one flow that needs **no** seeded session — hitting `/demo` m
 
 ### Demo Mode (IMPORTANT)
 
-Public, throwaway sandboxes so the app can be shown to people who have no account. Visiting `/demo` (or the button on `/login`) creates a private user seeded with ~118 sample transactions, grants Pro *features* for `DEMO_TTL_HOURS`, then deletes everything.
+Public, throwaway sandboxes so the app can be shown to people who have no account. Visiting `/demo` (or the button on `/login`) creates a private user seeded with ~106 sample transactions (spending only), grants Pro *features* for `DEMO_TTL_HOURS`, then deletes everything.
 
 **Sessions are never hand-minted.** Sandboxes use Better Auth's `anonymous` plugin, not a hand-rolled cookie. The cookie name is `__Secure-` prefixed whenever `baseURL` starts with `https://` (see `createCookieGetter` in better-auth), so a hand-signed cookie works on localhost and silently stops matching in production. Let the plugin set it.
 
@@ -121,11 +122,47 @@ There are two user-related model families:
 
 When querying users outside the auth library, use `BetterAuthUser` (which wraps the same `user` collection) to access onboarding fields.
 
-`Transaction` stores parsed statements as stringified JSON linked to a user via `user_id`. Parsed back in GET `/api/transactions`.
+`Transaction` stores one document per row, linked to a user via `user_id` and grouped into a statement by a shared `statement_id`. There is no `Statement` or `Account` collection — a statement is denormalized onto its rows (`statement_id`, `statement_name`, `type`). GET `/api/transactions` regroups them in memory.
+
+### Spending Model (IMPORTANT)
+
+**Spendwise tracks money spent. It does not model income, deposits, or received money.** Every stored transaction is spending, so `amount` is always a **positive magnitude** and a sign carries no meaning. Do not reintroduce a signed convention.
+
+`type` on a `Transaction` answers one question — *where the money was spent from*:
+
+| Value | Source |
+|-------|--------|
+| `credit_card` | Borrowed on a card |
+| `wallet` | E-money balance (Maya Wallet, GCash) |
+| `cash` | Physical cash |
+
+It is **not** a direction flag. The previous model stored `credit_card \| debit \| cash` and derived debit/credit from a sign flip in `signedFlow()`; that read a card bill payment as ₱6,830 of *income*. Both the flip and the `debit` value are gone — `debit` names the instrument (a debit card reaches a wallet or bank balance), not the source. A bank/savings statement (Maya Bank, BPI) is a fourth source and wants its own value rather than being folded into `wallet`.
+
+**Bill payments and refunds are not imported.** `classifyRow()` in [src/services/pdf.service.ts](src/services/pdf.service.ts) drops them and returns them in `skipped` for the upload modal to show. Paying a card moves money between the user's own accounts: the purchase rows already recorded the spending, so importing the payment counts the same pesos twice — once at the swipe, again at settlement, usually in a different month. Any negative row on a card statement is treated the same way, whatever it calls itself.
+
+**Duplicate imports are blocked by `fingerprint`** — `sha256(date|amount|description|occurrence)`, under a unique index on `{ user_id, fingerprint }`. Re-uploading a statement regenerates identical fingerprints and the rows are rejected; `insertMany({ ordered: false })` lets the non-duplicate rows through, and the count comes back as `duplicates`. The occurrence counter keeps genuinely repeated same-day charges distinct. **`fingerprint` is required and feeds a unique index**, so any row written outside `transaction.service.ts` must build one — legacy rows without it read as `null` and collide.
+
+Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
 
 ### PDF Parsing
 
-`POST /api/pdf_extraction` accepts a multipart form upload, extracts text via `pdf-parse`, and runs regex patterns to identify transaction rows (date, amount, description). Results are returned as JSON and saved via `POST /api/transactions`.
+`POST /api/upload` accepts a multipart form upload, extracts text via `pdf-parse`, and runs regex patterns to identify transaction rows. It returns `{ transactions, statementType, skipped }` and saves nothing; `POST /api/transactions` persists.
+
+`detectStatementType()` guesses the source from card-only keywords first, then wallet, then cash, defaulting to `wallet`. It is **only a guess**, so the upload modal shows a **Spent From** dropdown to correct it before saving. The older rule also matched "billing date" and "statement of account", which claimed `credit_card` for almost any PDF.
+
+**The two Maya formats need two parsers.** `looksLikeWalletStatement()` dispatches to `parseWalletStatement()`; everything else goes through the block parser. Do not try to merge them — three things in the wallet layout break the card reader outright:
+
+| Wallet layout | What it breaks |
+|---|---|
+| `-PHP 849.50` — sign *outside* the number | Generic matcher reads it as positive |
+| A second amount per row (running balance) | Card parser takes the **last** amount, so every row became its balance |
+| Detail on its own line below the row | Block buffering paired each row with the **previous** row's text |
+
+Together these turned a ₱23,854.73 statement into ₱53,177.49 of invented spending, with both deposits imported as purchases.
+
+In the wallet format the sign *is* the classification: negative is outgoing (spending), positive is money received and gets skipped with reason `incoming`. Both parsers reconcile exactly against the statement's own totals — the card against its Purchases line (₱4,703.51), the wallet against Total outgoing (₱23,854.73). **Use those totals as the regression check** when touching either parser.
+
+Statement furniture is skipped by `NOISE_LINE` before blocks are built. The section header (`Transactions`) and the billing-range line beneath it carry no amount, so without this they merge into the first transaction on **every page** — gluing `Transactions to` onto the merchant name and handing the row the range's start date. That filed a 25 Feb charge on 28 Jan.
 
 ### Dashboard UI & Routing
 

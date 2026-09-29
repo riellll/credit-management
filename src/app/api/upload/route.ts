@@ -31,9 +31,9 @@ export async function POST(request: NextRequest) {
     }
 
     const text = await extractText(file);
-    const { transactions, statementType } = parseTransactions(text);
+    const { transactions, statementType, skipped } = parseTransactions(text);
 
-    return NextResponse.json({ text, transactions, statementType });
+    return NextResponse.json({ text, transactions, statementType, skipped });
   } catch (error) {
     console.error('PDF parse error:', error);
     return NextResponse.json(

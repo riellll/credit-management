@@ -15,7 +15,7 @@ type Tx = {
 export default function PDFUploadForm() {
   const [pdfText, setPdfText] = useState<string>("");
   const [transactions, setTransactions] = useState<Tx[]>([]);
-  const [statementType, setStatementType] = useState<"credit_card" | "debit">("debit");
+  const [statementType, setStatementType] = useState<"credit_card" | "wallet">("wallet");
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

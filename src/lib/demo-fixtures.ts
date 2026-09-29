@@ -11,11 +11,11 @@ import type { StatementType } from '@/services/pdf.service';
  *    slice, so each title below is written to land in a specific category. The
  *    `category` field is still stored to match, for the AI assistant's benefit.
  *
- * 2. Sign depends on statement type (see lib/transactions.ts): on debit and
- *    cash statements a positive amount is money in, while on a credit-card
- *    statement a positive amount is a purchase — money *out*. Card payments are
- *    deliberately omitted: by that same convention a payment reads as income,
- *    which would inflate the demo's totals against a salary it duplicates.
+ * 2. Every row is spending, stored as a positive magnitude — Spendwise tracks
+ *    outgoings only, so there is no income, no salary and no sign convention
+ *    to get wrong. Card bill payments are omitted for the same reason: paying
+ *    a card moves money between the user's own accounts and would double-count
+ *    spending the card rows already record.
  *
  * Data is deterministic — every sandbox gets the same figures — but dated
  * relative to when it is created, so the demo never looks abandoned. The
@@ -63,14 +63,8 @@ type RowSpec = {
   hi: number;
 };
 
-/** Money in on a debit statement. */
-const DEBIT_INCOME: RowSpec[] = [
-  { day: 15, title: 'Salary Credit — Acme Corp', category: 'Income', lo: 1850, hi: 1850 },
-  { day: 30, title: 'Salary Credit — Acme Corp', category: 'Income', lo: 1850, hi: 1850 },
-];
-
-/** Money out on a debit statement. */
-const DEBIT_SPEND: RowSpec[] = [
+/** Bills and groceries paid out of the wallet balance. */
+const WALLET_SPEND: RowSpec[] = [
   { day: 3, title: 'Meralco Electric Bill', category: 'Utilities', lo: 82, hi: 148 },
   { day: 6, title: 'Globe Fiber Internet', category: 'Utilities', lo: 55, hi: 55 },
   { day: 9, title: 'Maynilad Water Bill', category: 'Utilities', lo: 18, hi: 34 },
@@ -80,7 +74,7 @@ const DEBIT_SPEND: RowSpec[] = [
   { day: 26, title: 'SM Supermarket Grocery', category: 'Food & Dining', lo: 80, hi: 150 },
 ];
 
-/** Card purchases — stored positive, which the app reads as money out. */
+/** Card purchases. */
 const CARD_PURCHASES: RowSpec[] = [
   { day: 4, title: 'Shopee Order', category: 'Shopping', lo: 25, hi: 95 },
   { day: 7, title: 'Grab Ride', category: 'Transport', lo: 6, hi: 18 },
@@ -111,12 +105,11 @@ function money(rng: () => number, lo: number, hi: number): number {
 /**
  * Expands a set of monthly specs across the trailing months.
  *
- * `sign` is applied to every amount, so the caller decides what the statement's
- * positive direction means rather than each spec repeating it.
+ * Every row is spending, stored as a positive magnitude — there is no sign to
+ * apply and no direction for a caller to choose.
  */
 function expand(
   specs: RowSpec[],
-  sign: 1 | -1,
   rng: () => number,
   now: Date
 ): DemoRow[] {
@@ -138,7 +131,7 @@ function expand(
       rows.push({
         date,
         title: spec.title,
-        amount: sign * money(rng, spec.lo, spec.hi),
+        amount: money(rng, spec.lo, spec.hi),
         category: spec.category,
       });
     }
@@ -157,22 +150,19 @@ export function buildDemoStatements(now: Date = new Date()): DemoStatement[] {
 
   return [
     {
-      name: 'BPI Debit — Last 6 Months',
-      type: 'debit',
-      rows: [
-        ...expand(DEBIT_INCOME, 1, rng, now),
-        ...expand(DEBIT_SPEND, -1, rng, now),
-      ].sort((a, b) => a.date.getTime() - b.date.getTime()),
+      name: 'Maya Wallet — Last 6 Months',
+      type: 'wallet',
+      rows: expand(WALLET_SPEND, rng, now),
     },
     {
       name: 'BPI Gold Mastercard — Last 6 Months',
       type: 'credit_card',
-      rows: expand(CARD_PURCHASES, 1, rng, now),
+      rows: expand(CARD_PURCHASES, rng, now),
     },
     {
       name: 'Cash & Daily Spending',
       type: 'cash',
-      rows: expand(CASH_SPEND, -1, rng, now),
+      rows: expand(CASH_SPEND, rng, now),
     },
   ];
 }
