@@ -1,6 +1,7 @@
-import mongoose, { Types } from 'mongoose';
+import { Types } from 'mongoose';
 import connectDB from '@/lib/mongodb';
 import BetterAuthUser from '@/models/BetterAuthUser';
+import BetterAuthSession from '@/models/BetterAuthSession';
 import Transaction from '@/models/Transaction';
 import ChatUsage from '@/models/ChatUsage';
 import { buildDemoStatements } from '@/lib/demo-fixtures';
@@ -98,17 +99,15 @@ export async function seedDemoWorkspace(
 /**
  * Deletes a sandbox and everything belonging to it.
  *
- * The session rows go through the native driver because Better Auth owns the
- * `session` collection and has no Mongoose model here. Sessions are removed
- * first so an in-flight request can't re-read the user between deletes.
+ * Sessions are removed first so an in-flight request can't re-read the user
+ * between deletes. `session.userId` is stored as a plain string (see
+ * BetterAuthSession's schema), not an ObjectId — matching the query in
+ * `DELETE /api/user/delete/[userId]`.
  */
 export async function purgeDemoUser(userId: string): Promise<void> {
   await connectDB();
 
-  const db = mongoose.connection.db;
-  if (db) {
-    await db.collection('session').deleteMany({ userId: new Types.ObjectId(userId) });
-  }
+  await BetterAuthSession.deleteMany({ userId });
 
   await Promise.all([
     Transaction.deleteMany({ user_id: userId }),
