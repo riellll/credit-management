@@ -4,6 +4,7 @@ import BetterAuthUser from '@/models/BetterAuthUser';
 import BetterAuthSession from '@/models/BetterAuthSession';
 import BetterAuthAccount from '@/models/BetterAuthAccount';
 import { requireAdmin } from '@/lib/authz';
+import { authUserIdFilter } from '@/lib/auth-user-ref';
 
 export async function DELETE(
   request: NextRequest,
@@ -30,12 +31,11 @@ export async function DELETE(
     // Delete from Better Auth 'user' collection using Mongoose model
     const userResult = await BetterAuthUser.findByIdAndDelete(userId);
 
-    // Delete all sessions for this user using Mongoose model
-    // userId in session/account collections is stored as string
-    const sessionResult = await BetterAuthSession.deleteMany({ userId: userId });
-
-    // Delete all accounts for this user using Mongoose model
-    const accountResult = await BetterAuthAccount.deleteMany({ userId: userId });
+    // Native collection, not the model: Better Auth stores `userId` in
+    // session/account as an ObjectId, and the model would cast the query to a
+    // string that matches nothing — see authUserIdFilter.
+    const sessionResult = await BetterAuthSession.collection.deleteMany({ userId: authUserIdFilter(userId) });
+    const accountResult = await BetterAuthAccount.collection.deleteMany({ userId: authUserIdFilter(userId) });
 
     return NextResponse.json({
       success: true,

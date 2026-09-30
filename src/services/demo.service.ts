@@ -6,6 +6,7 @@ import Transaction from '@/models/Transaction';
 import ChatUsage from '@/models/ChatUsage';
 import { buildDemoStatements } from '@/lib/demo-fixtures';
 import { buildFingerprint, withOccurrence } from '@/services/transaction.service';
+import { authUserIdFilter } from '@/lib/auth-user-ref';
 import { demoMaxActiveUsers } from '@/lib/demo';
 
 /**
@@ -114,14 +115,14 @@ export async function seedDemoWorkspace(
  * Deletes a sandbox and everything belonging to it.
  *
  * Sessions are removed first so an in-flight request can't re-read the user
- * between deletes. `session.userId` is stored as a plain string (see
- * BetterAuthSession's schema), not an ObjectId — matching the query in
- * `DELETE /api/user/delete/[userId]`.
+ * between deletes. They go through the native collection because Better Auth
+ * stores `session.userId` as an ObjectId while the Mongoose schema says
+ * string — see `authUserIdFilter`.
  */
 export async function purgeDemoUser(userId: string): Promise<void> {
   await connectDB();
 
-  await BetterAuthSession.deleteMany({ userId });
+  await BetterAuthSession.collection.deleteMany({ userId: authUserIdFilter(userId) });
 
   await Promise.all([
     Transaction.deleteMany({ user_id: userId }),
