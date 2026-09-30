@@ -1,0 +1,38 @@
+# Keeps PRs opened by Claude (scheduled routines, @claude runs) as drafts until
+# a person has looked at them.
+#
+# Those PRs are opened under the repo owner's own GitHub account, so on the PR
+# list they are indistinguishable from hand-written work — and they are written
+# in a sandbox with no database, so a green check does not mean the fix was
+# verified against real data. A draft cannot be merged by accident, and
+# claude-review.yml skips drafts, so the automated review runs once, when
+# someone clicks "Ready for review".
+#
+# The routine is asked to open drafts itself; this is the backstop for when it
+# doesn't. It fires only on open/reopen, never on ready_for_review, so it
+# cannot undo a person's decision to mark a PR ready.
+name: Draft Claude PRs
+
+on:
+  pull_request:
+    types: [opened, reopened]
+
+jobs:
+  draft:
+    name: Convert to draft
+    if: startsWith(github.head_ref, 'claude/') && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    permissions:
+      pull-requests: write
+
+    steps:
+      - name: Convert to draft and explain
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr ready --undo "$PR" --repo "$REPO"
+          gh pr comment "$PR" --repo "$REPO" --body "Converted to a draft because it was opened by Claude from a \`claude/\` branch. Read it, then click **Ready for review** to run the automated review and allow merging."
