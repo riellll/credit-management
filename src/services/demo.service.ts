@@ -5,6 +5,7 @@ import BetterAuthSession from '@/models/BetterAuthSession';
 import Transaction from '@/models/Transaction';
 import ChatUsage from '@/models/ChatUsage';
 import { buildDemoStatements } from '@/lib/demo-fixtures';
+import { buildFingerprint, withOccurrence } from '@/services/transaction.service';
 import { demoMaxActiveUsers } from '@/lib/demo';
 
 /**
@@ -77,7 +78,7 @@ export async function seedDemoWorkspace(
   }
 
   const statements = buildDemoStatements(now);
-  const docs = statements.flatMap((statement) => {
+  const rows = statements.flatMap((statement) => {
     const statementId = new Types.ObjectId();
     return statement.rows.map((row) => ({
       user_id: userId,
@@ -90,6 +91,19 @@ export async function seedDemoWorkspace(
       statement_name: statement.name,
     }));
   });
+
+  // `fingerprint` is required and unique per user, so seeded rows need one
+  // just like imported ones — without it every insert fails validation and
+  // the sandbox opens empty. Occurrences are counted across all statements on
+  // the same key buildFingerprint hashes, so repeated fixture charges stay
+  // distinct.
+  const docs = withOccurrence(
+    rows,
+    (r) => `${r.date.toISOString().split('T')[0]}|${r.amount.toFixed(2)}|${r.type}`
+  ).map(({ row, occurrence }) => ({
+    ...row,
+    fingerprint: buildFingerprint(row.date, row.amount, row.type, occurrence),
+  }));
 
   await Transaction.insertMany(docs);
 
