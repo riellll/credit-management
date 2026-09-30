@@ -1,24 +1,25 @@
 "use client";
 
-import type { StatementType } from "@/lib/transactions";
+import type { StatementType, MonthlyTrends } from "@/lib/transactions";
 
 interface Props {
   totalSpend: number;
   bySource: Record<StatementType, number>;
   txCount: number;
+  trends: MonthlyTrends | null;
 }
 
 interface MetricCardProps {
   title: string;
   value: string;
-  trend: number;
+  trend: number | null;
   icon: React.ReactNode;
   iconBg: string;
   delay: string;
 }
 
 function MetricCard({ title, value, trend, icon, iconBg, delay }: MetricCardProps) {
-  const positive = trend >= 0;
+  const positive = (trend ?? 0) >= 0;
   return (
     <div
       className="p-5 rounded-xl"
@@ -42,36 +43,42 @@ function MetricCard({ title, value, trend, icon, iconBg, delay }: MetricCardProp
         {value}
       </p>
       <div className="mt-2 flex items-center gap-1">
-        <span
-          className="flex items-center gap-0.5 px-1.5 py-0.5"
-          style={{
-            fontSize: "11px",
-            fontWeight: 600,
-            borderRadius: "4px",
-            color: positive ? "#36B76B" : "#EF4444",
-            backgroundColor: positive ? "#D4F1E0" : "#FEF2F2",
-          }}
-        >
-          {positive ? (
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
-              <polyline points="17 6 23 6 23 12" />
-            </svg>
-          ) : (
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
-              <polyline points="17 18 23 18 23 12" />
-            </svg>
-          )}
-          {Math.abs(trend)}%
-        </span>
-        <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>vs last period</span>
+        {trend === null ? (
+          <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>Not enough history yet</span>
+        ) : (
+          <>
+            <span
+              className="flex items-center gap-0.5 px-1.5 py-0.5"
+              style={{
+                fontSize: "11px",
+                fontWeight: 600,
+                borderRadius: "4px",
+                color: positive ? "#36B76B" : "#EF4444",
+                backgroundColor: positive ? "#D4F1E0" : "#FEF2F2",
+              }}
+            >
+              {positive ? (
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <polyline points="23 6 13.5 15.5 8.5 10.5 1 18" />
+                  <polyline points="17 6 23 6 23 12" />
+                </svg>
+              ) : (
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <polyline points="23 18 13.5 8.5 8.5 13.5 1 6" />
+                  <polyline points="17 18 23 18 23 12" />
+                </svg>
+              )}
+              {Math.abs(trend)}%
+            </span>
+            <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>vs last month</span>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-export default function MetricGrid({ totalSpend, bySource, txCount }: Props) {
+export default function MetricGrid({ totalSpend, bySource, txCount, trends }: Props) {
   const fmt = (n: number) => {
     if (n >= 1_000_000) return `₱${(n / 1_000_000).toFixed(1)}M`;
     if (n >= 1_000) return `₱${(n / 1_000).toFixed(1)}K`;
@@ -90,7 +97,7 @@ export default function MetricGrid({ totalSpend, bySource, txCount }: Props) {
         <MetricCard
           title="Total Spend"
           value={fmt(totalSpend)}
-          trend={-5}
+          trend={trends?.spend ?? null}
           delay="0.05s"
           iconBg="rgba(244,161,58,0.12)"
           icon={
@@ -102,7 +109,7 @@ export default function MetricGrid({ totalSpend, bySource, txCount }: Props) {
         <MetricCard
           title="On Credit Card"
           value={fmt(bySource.credit_card)}
-          trend={12}
+          trend={trends?.card ?? null}
           delay="0.1s"
           iconBg="rgba(54,183,107,0.12)"
           icon={
@@ -115,7 +122,7 @@ export default function MetricGrid({ totalSpend, bySource, txCount }: Props) {
         <MetricCard
           title="Transactions"
           value={txCount.toString()}
-          trend={8}
+          trend={trends?.count ?? null}
           delay="0.15s"
           iconBg="rgba(107,114,128,0.1)"
           icon={
