@@ -88,7 +88,13 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `verify-billing-refresh.mjs` | Regression test for the stale-plan cache bug |
 | `verify-demo-mode.mjs` | Walks the whole demo sandbox flow — 18 checks, no session needed |
 | `expire-demo-sandboxes.mjs` | Back-dates every sandbox so the cleanup cron has something to sweep |
+| `verify-upload-flow.mjs` | Regression suite for PDF imports — 28 checks against five real statements |
 | `migrate-to-spending-model.mjs` | One-off: `debit`→`wallet`, positive amounts, backfills `fingerprint` |
+| `rebuild-fingerprints.mjs` | Recomputes every fingerprint — run after changing `buildFingerprint()` |
+| `cleanup-auth.ts` | Wipes the auth collections so the Google onboarding flow can be retried |
+| `fix-user-indexes.ts` | Drops the stray `id_1` index on the `user` collection |
+
+Both migration scripts take `--apply`; without it they report what they would do and write nothing.
 
 Google blocks sign-in from automation-controlled browsers, so **never try to drive the OAuth flow from Playwright** — seed a session with `seed-test-session.mjs` instead. PayMongo likewise can't reach `localhost`, so payments need `simulate-paymongo-webhook.mjs` to confirm.
 
@@ -179,6 +185,8 @@ All authenticated pages live under the `(dashboard)` route group:
 
 `LeftSidebar` uses `usePathname()` + Next.js `<Link>` for URL-driven active states. The **Tools** section opens `UploadPDFModal` (Upload PDF) or triggers a client-side CSV export (Export Data). The **Latest Access** section is fetched live from `/api/transactions` and shows the 3 most recently uploaded statements.
 
+The dashboard's trend badges come from `computeMonthlyTrends()` in [src/lib/transactions.ts](src/lib/transactions.ts), which compares the two most recent months **present in the transaction dates** rather than the wall-clock month — statements are usually uploaded well after the period they cover. With fewer than two distinct months it returns `null` and the card reads "Not enough history yet"; that empty state is deliberate, not a failure to load. These badges were hardcoded percentages until [#33](https://github.com/riellll/credit-management/pull/33).
+
 Transaction data is fetched client-side from `/api/transactions` on each page that needs it.
 
 ### Path Aliases
@@ -190,60 +198,3 @@ Transaction data is fetched client-side from `/api/transactions` on each page th
 Shadcn/ui ("new-york" style) is configured via [components.json](components.json). Add new components with `npx shadcn@latest add <component>`. Lucide React is used for icons.
 
 Design tokens used throughout: `#36B76B` (green/primary), `#F4A13A` (amber), `#EF4444` (red), `#111827` (text), `#6B7280` (muted), `#9CA3AF` (placeholder), `#F9FAFB` (background), `#E5E7EB` (border).
-
----
-
-## Refactor Plan — Week 1 (Critical)
-
-Goal: Refactor backend foundation for scalability, maintainability, and data integrity.
-
-### Task 1 — Transaction Schema Refactor (Highest Priority)
-
-**Problem:** Transactions stored as stringified JSON — prevents efficient querying and scaling.
-
-**New `Transaction` schema** (`src/models/Transaction.ts`):
-- `user_id`: ObjectId (required, indexed)
-- `date`: Date (required)
-- `amount`: number (required)
-- `description`: string (required)
-- `category`: string (optional)
-- `statement_id`: ObjectId (optional) — groups transactions from the same upload
-- `statement_name`: string (optional)
-- `createdAt`: Date (auto)
-
-**Indexes:** `{ user_id, date }` compound, `{ category }` optional.
-
-**API changes:**
-- `POST /api/transactions` → `insertMany` individual documents
-- `GET /api/transactions` → returns grouped-by-statement shape (frontend compatible)
-
-Backward compatibility NOT required — data reset is acceptable.
-
----
-
-### Task 2 — Service Layer
-
-**New folder:** `src/services/`
-
-| File | Responsibilities |
-|------|-----------------|
-| `transaction.service.ts` | `createTransactions(data)`, `getTransactionsByUser(userId)` |
-| `pdf.service.ts` | `extractText(file)`, `parseTransactions(text)` |
-
-Route handlers are thin controllers: parse request → call service → return response.
-
----
-
-### Task 3 — API Cleanup
-
-| Old route | New route |
-|-----------|-----------|
-| `POST /api/pdf_extraction` | `POST /api/upload` |
-| `POST /api/transactions` | unchanged |
-| `GET /api/transactions` | unchanged |
-
-- `/api/upload` → calls `pdf.service` → returns parsed data
-- `/api/transactions POST` → calls `transaction.service` → saves data
-- `/api/transactions GET` → returns user transactions grouped by statement
-
-**Constraints:** TypeScript strict (no `any`), async/await, no new frameworks.
