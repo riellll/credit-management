@@ -7,7 +7,7 @@ import MetricGrid from "@/components/dashboard/MetricGrid";
 import ActivityChart from "@/components/dashboard/ActivityChart";
 import PerformanceRow from "@/components/dashboard/PerformanceRow";
 import TransactionTable from "@/components/dashboard/TransactionTable";
-import { spendOf, spendByType } from "@/lib/transactions";
+import { spendOf, spendByType, computeMonthlyTrends } from "@/lib/transactions";
 
 export default function Home() {
   const { data: session } = useSession();
@@ -17,13 +17,14 @@ export default function Home() {
   const totalSpend = allTxs.reduce((sum, t) => sum + spendOf(t.amount), 0);
   const bySource = spendByType(allTxs);
   const txCount = allTxs.length;
+  const trends = computeMonthlyTrends(allTxs);
 
   return (
     <>
       <main className="flex-1 overflow-y-auto">
         <div className="max-w-[860px] mx-auto px-6 py-6">
           <DashboardHeader session={session ?? { user: undefined }} />
-          <MetricGrid totalSpend={totalSpend} bySource={bySource} txCount={txCount} />
+          <MetricGrid totalSpend={totalSpend} bySource={bySource} txCount={txCount} trends={trends} />
           <ActivityChart savedTransactions={savedTransactions} />
           <PerformanceRow totalSpend={totalSpend} bySource={bySource} />
           <TransactionTable savedTransactions={savedTransactions} loading={fetchingTransactions} />

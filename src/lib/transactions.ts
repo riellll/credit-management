@@ -61,3 +61,58 @@ export function spendByType(
   }
   return totals;
 }
+
+/**
+ * Month-over-month percent change for each dashboard metric. Keys mirror the
+ * three metric cards: total spend, spend on credit card, and transaction count.
+ */
+export type MonthlyTrends = {
+  spend: number;
+  card: number;
+  count: number;
+};
+
+/**
+ * Percent change (rounded) for each metric between the two most recent calendar
+ * months that actually appear in the transaction dates — not the current
+ * wall-clock month, since statements are usually uploaded after the fact.
+ *
+ * Returns null when fewer than two distinct months of data exist: a
+ * "vs last month" comparison then has nothing to compare against, and the UI
+ * shows that rather than a fabricated figure.
+ */
+export function computeMonthlyTrends(
+  rows: { date?: string | null; amount?: number | null; type?: StatementType }[]
+): MonthlyTrends | null {
+  const byMonth = new Map<number, { spend: number; card: number; count: number }>();
+
+  for (const row of rows) {
+    if (!row.date) continue;
+    const d = new Date(row.date);
+    if (isNaN(d.getTime())) continue;
+    const key = d.getFullYear() * 12 + d.getMonth();
+    const bucket = byMonth.get(key) ?? { spend: 0, card: 0, count: 0 };
+    const spent = spendOf(row.amount);
+    bucket.spend += spent;
+    if (row.type === "credit_card") bucket.card += spent;
+    bucket.count += 1;
+    byMonth.set(key, bucket);
+  }
+
+  const months = [...byMonth.keys()].sort((a, b) => b - a);
+  if (months.length < 2) return null;
+
+  const current = byMonth.get(months[0])!;
+  const previous = byMonth.get(months[1])!;
+
+  const pctChange = (curr: number, prev: number): number => {
+    if (prev === 0) return curr === 0 ? 0 : 100;
+    return Math.round(((curr - prev) / prev) * 100);
+  };
+
+  return {
+    spend: pctChange(current.spend, previous.spend),
+    card: pctChange(current.card, previous.card),
+    count: pctChange(current.count, previous.count),
+  };
+}
