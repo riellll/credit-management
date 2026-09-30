@@ -5,6 +5,8 @@ import BetterAuthSession from '@/models/BetterAuthSession';
 import Transaction from '@/models/Transaction';
 import ChatUsage from '@/models/ChatUsage';
 import { buildDemoStatements } from '@/lib/demo-fixtures';
+import { buildFingerprint, withOccurrence } from '@/services/transaction.service';
+import { authUserIdFilter } from '@/lib/auth-user-ref';
 import { demoMaxActiveUsers } from '@/lib/demo';
 
 /**
@@ -77,7 +79,7 @@ export async function seedDemoWorkspace(
   }
 
   const statements = buildDemoStatements(now);
-  const docs = statements.flatMap((statement) => {
+  const rows = statements.flatMap((statement) => {
     const statementId = new Types.ObjectId();
     return statement.rows.map((row) => ({
       user_id: userId,
@@ -91,6 +93,19 @@ export async function seedDemoWorkspace(
     }));
   });
 
+  // `fingerprint` is required and unique per user, so seeded rows need one
+  // just like imported ones — without it every insert fails validation and
+  // the sandbox opens empty. Occurrences are counted across all statements on
+  // the same key buildFingerprint hashes, so repeated fixture charges stay
+  // distinct.
+  const docs = withOccurrence(
+    rows,
+    (r) => `${r.date.toISOString().split('T')[0]}|${r.amount.toFixed(2)}|${r.type}`
+  ).map(({ row, occurrence }) => ({
+    ...row,
+    fingerprint: buildFingerprint(row.date, row.amount, row.type, occurrence),
+  }));
+
   await Transaction.insertMany(docs);
 
   return { statements: statements.length, transactions: docs.length };
@@ -100,14 +115,14 @@ export async function seedDemoWorkspace(
  * Deletes a sandbox and everything belonging to it.
  *
  * Sessions are removed first so an in-flight request can't re-read the user
- * between deletes. `session.userId` is stored as a plain string (see
- * BetterAuthSession's schema), not an ObjectId — matching the query in
- * `DELETE /api/user/delete/[userId]`.
+ * between deletes. They go through the native collection because Better Auth
+ * stores `session.userId` as an ObjectId while the Mongoose schema says
+ * string — see `authUserIdFilter`.
  */
 export async function purgeDemoUser(userId: string): Promise<void> {
   await connectDB();
 
-  await BetterAuthSession.deleteMany({ userId });
+  await BetterAuthSession.collection.deleteMany({ userId: authUserIdFilter(userId) });
 
   await Promise.all([
     Transaction.deleteMany({ user_id: userId }),

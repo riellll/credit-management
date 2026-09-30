@@ -70,7 +70,7 @@ export function buildFingerprint(
 }
 
 /** Assigns each row its 0-based index among identical rows in the same batch. */
-function withOccurrence<T>(rows: T[], key: (row: T) => string): { row: T; occurrence: number }[] {
+export function withOccurrence<T>(rows: T[], key: (row: T) => string): { row: T; occurrence: number }[] {
   const seen = new Map<string, number>();
   return rows.map((row) => {
     const k = key(row);
