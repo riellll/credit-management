@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth';
 import { headers } from 'next/headers';
 import { requireSession } from '@/lib/authz';
 import { createTransactions, getTransactionsByUser, deleteStatement, deleteTransaction } from '@/services/transaction.service';
+import { isStatementType, STATEMENT_TYPES } from '@/lib/transactions';
 
 export async function POST(request: NextRequest) {
   try {
@@ -20,13 +21,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid transactions data' }, { status: 400 });
     }
 
+    // The source decides which account the spending is filed under, so an
+    // unrecognised value is rejected rather than quietly defaulted.
+    if (statement_type !== undefined && !isStatementType(statement_type)) {
+      return NextResponse.json(
+        { error: `Unknown statement type. Expected one of: ${STATEMENT_TYPES.join(', ')}` },
+        { status: 400 }
+      );
+    }
+
     const statementName =
       transaction_name || `Statement_${new Date().toISOString().split('T')[0]}`;
 
-    const result = await createTransactions(transactions, authz.session.user.id, statementName, statement_type ?? "debit");
+    const result = await createTransactions(
+      transactions,
+      authz.session.user.id,
+      statementName,
+      statement_type ?? 'wallet'
+    );
 
     return NextResponse.json(
-      { success: true, message: 'Transaction saved successfully', transaction: result },
+      {
+        success: true,
+        message:
+          result.duplicates > 0
+            ? `Saved ${result.inserted} transactions, skipped ${result.duplicates} already imported`
+            : 'Transaction saved successfully',
+        transaction: result,
+      },
       { status: 201 }
     );
   } catch (error) {

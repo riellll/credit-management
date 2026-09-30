@@ -32,7 +32,7 @@ export default function DashboardHeader({ session }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           transactions: data.transactions,
-          statement_type: data.statementType ?? "debit",
+          statement_type: data.statementType ?? "wallet",
         }),
       });
       const saveData = await saveRes.json();

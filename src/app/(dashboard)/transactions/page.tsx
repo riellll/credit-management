@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
-import { incomeOf, spendOf, isCredit, type StatementType } from "@/lib/transactions";
+import { spendOf, spendByType, statementTypeLabel, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
 
 type Tx = {
   _id: string;
@@ -20,6 +20,13 @@ type FlatTx = Tx & { source: string };
 
 const ITEMS_PER_PAGE = 25;
 
+// Badge colour per spending source. Not a direction — every row is spending.
+const SOURCE_COLOR: Record<StatementType, string> = {
+  credit_card: "#36B76B",
+  wallet: "#F4A13A",
+  cash: "#6B7280",
+};
+
 export default function TransactionsPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -27,7 +34,7 @@ export default function TransactionsPage() {
   const userId = session?.user?.id;
   const { data: savedTransactions = [], isLoading: loading } = useTransactions();
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "credit" | "debit">("all");
+  const [filter, setFilter] = useState<"all" | StatementType>("all");
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<FlatTx | null>(null);
 
@@ -42,10 +49,8 @@ export default function TransactionsPage() {
         !search ||
         tx.title.toLowerCase().includes(search.toLowerCase()) ||
         (tx.date ?? "").includes(search);
-      const matchesFilter =
-        filter === "all" ||
-        (filter === "credit" && isCredit(tx.amount, tx.type)) ||
-        (filter === "debit" && tx.amount != null && !isCredit(tx.amount, tx.type));
+      // Filtering is by spending source now — there is no direction to filter on.
+      const matchesFilter = filter === "all" || tx.type === filter;
       return matchesSearch && matchesFilter;
     });
   }, [allTxs, search, filter]);
@@ -53,8 +58,8 @@ export default function TransactionsPage() {
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
   const paginated = filtered.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
 
-  const totalIncome = allTxs.reduce((s, t) => s + incomeOf(t.amount, t.type), 0);
-  const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount, t.type), 0);
+  const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount), 0);
+  const bySource = spendByType(allTxs);
 
   const deleteMutation = useMutation({
     mutationFn: async (transactionId: string) => {
@@ -110,9 +115,9 @@ export default function TransactionsPage() {
           {/* Summary cards */}
           <div className="grid grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
             {[
-              { label: "Total Credits", value: fmt(totalIncome), color: "#36B76B", bg: "rgba(54,183,107,0.08)" },
-              { label: "Total Debits", value: fmt(totalSpend), color: "#F4A13A", bg: "rgba(244,161,58,0.08)" },
-              { label: "Net Flow", value: (totalIncome - totalSpend >= 0 ? "+" : "") + fmt(Math.abs(totalIncome - totalSpend)), color: totalIncome >= totalSpend ? "#36B76B" : "#EF4444", bg: totalIncome >= totalSpend ? "rgba(54,183,107,0.08)" : "rgba(239,68,68,0.08)" },
+              { label: "Total Spend", value: fmt(totalSpend), color: "#F4A13A", bg: "rgba(244,161,58,0.08)" },
+              { label: "On Credit Card", value: fmt(bySource.credit_card), color: "#36B76B", bg: "rgba(54,183,107,0.08)" },
+              { label: "Wallet & Cash", value: fmt(bySource.wallet + bySource.cash), color: "#6B7280", bg: "rgba(107,114,128,0.08)" },
             ].map((card) => (
               <div
                 key={card.label}
@@ -160,7 +165,7 @@ export default function TransactionsPage() {
 
             {/* Filter pills */}
             <div className="flex items-center gap-1.5" style={{ backgroundColor: "var(--surface-hover)", borderRadius: "8px", padding: "3px" }}>
-              {(["all", "credit", "debit"] as const).map((f) => (
+              {(["all", ...STATEMENT_TYPES] as const).map((f) => (
                 <button
                   key={f}
                   onClick={() => { setFilter(f); setPage(1); }}
@@ -171,10 +176,9 @@ export default function TransactionsPage() {
                     color: filter === f ? "var(--text-primary)" : "var(--text-secondary)",
                     backgroundColor: filter === f ? "var(--surface)" : "transparent",
                     boxShadow: filter === f ? "0px 1px 2px rgba(0,0,0,0.08)" : "none",
-                    textTransform: "capitalize",
                   }}
                 >
-                  {f}
+                  {f === "all" ? "All" : statementTypeLabel(f)}
                 </button>
               ))}
             </div>
@@ -217,7 +221,7 @@ export default function TransactionsPage() {
                 <table className="w-full">
                   <thead>
                     <tr style={{ borderBottom: "1px solid var(--border-base)" }}>
-                      {["Transaction", "Statement", "Date", "Post Date", "Type", "Amount", ""].map((col) => (
+                      {["Transaction", "Statement", "Date", "Post Date", "Source", "Amount", ""].map((col) => (
                         <th
                           key={col}
                           className="px-5 py-3 text-left"
@@ -230,10 +234,9 @@ export default function TransactionsPage() {
                   </thead>
                   <tbody>
                     {paginated.map((tx, i) => {
-                      const credit = isCredit(tx.amount, tx.type);
-                      const typeLabel = credit ? "Credit" : "Debit";
-                      const typeColor = credit ? "#36B76B" : "#F4A13A";
-                      const typeBg = credit ? "#D4F1E0" : "rgba(244,161,58,0.12)";
+                      const typeLabel = statementTypeLabel(tx.type);
+                      const typeColor = SOURCE_COLOR[tx.type ?? "wallet"] ?? "#9CA3AF";
+                      const typeBg = `${typeColor}1F`;
 
                       return (
                         <tr
@@ -275,9 +278,9 @@ export default function TransactionsPage() {
                             </span>
                           </td>
                           <td className="px-5 py-3">
-                            <span style={{ fontSize: "12px", fontWeight: 600, color: typeof tx.amount === "number" ? (credit ? "#36B76B" : "#EF4444") : "#9CA3AF" }}>
+                            <span style={{ fontSize: "12px", fontWeight: 600, color: typeof tx.amount === "number" ? "var(--text-primary)" : "var(--text-tertiary)" }}>
                               {typeof tx.amount === "number"
-                                ? `${credit ? "+" : "-"}₱${Math.abs(tx.amount).toFixed(2)}`
+                                ? `₱${Math.abs(tx.amount).toFixed(2)}`
                                 : "—"}
                             </span>
                           </td>

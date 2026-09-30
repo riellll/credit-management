@@ -14,7 +14,7 @@ type ProposedTransaction = {
   date: string;
   description: string;
   amount: number;
-  type: "debit" | "cash";
+  type: "wallet" | "cash";
 };
 
 type ProposalState = {
@@ -48,7 +48,7 @@ const INITIAL_MESSAGES: Message[] = [
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
-const VALID_TX_TYPES: ProposedTransaction["type"][] = ["debit", "cash"];
+const VALID_TX_TYPES: ProposedTransaction["type"][] = ["wallet", "cash"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function todayIso(): string {
@@ -256,7 +256,7 @@ export default function AIAssistantPanel() {
       if (field === "amount") {
         data.amount = Number(value);
       } else if (field === "type") {
-        data.type = value === "debit" ? "debit" : "cash";
+        data.type = value === "wallet" ? "wallet" : "cash";
       } else {
         data[field] = value;
       }
@@ -566,7 +566,7 @@ export default function AIAssistantPanel() {
                                 style={{ fontSize: "12px", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)", color: "var(--text-primary)" }}
                               >
                                 <option value="cash">Cash</option>
-                                <option value="debit">Debit</option>
+                                <option value="wallet">Wallet</option>
                               </select>
                             </div>
                             <div className="flex items-center gap-1.5">

@@ -1,9 +1,10 @@
 import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import type { StatementType } from '@/lib/transactions';
 
-// Single source of truth for payment/statement types lives in @/lib/transactions.
+// Single source of truth for statement/source types lives in @/lib/transactions.
 export type { StatementType };
 
+/** A spending row. `amount` is a positive magnitude — money the user spent. */
 export type ParsedTransaction = {
   date?: string | null;
   post?: string | null;
@@ -11,9 +12,19 @@ export type ParsedTransaction = {
   amount?: number | null;
 };
 
+/** A row that moved money but is not spending. */
+export type SkippedRow = {
+  date: string | null;
+  title: string;
+  amount: number;
+  reason: 'payment' | 'refund' | 'incoming';
+};
+
 export type ParseResult = {
   transactions: ParsedTransaction[];
   statementType: StatementType;
+  /** Surfaced to the user so a skipped row never looks like a parser miss. */
+  skipped: SkippedRow[];
 };
 
 const MONTHS: Record<string, number> = {
@@ -100,10 +111,55 @@ function extractTransactionsText(fullText: string): string {
   let text = fullText;
   const txIdx = text.search(/\bTransactions\b/i);
   if (txIdx >= 0) text = text.slice(txIdx);
+  // Card rows extract as description+amount+date+postdate with no separators:
+  // "BILL PAYMENT- 6,830.60" + "9 Feb" + "10 Feb" arrives as
+  // "BILL PAYMENT- 6,830.609 Feb10 Feb". Split the amount from the day that
+  // follows it, or findDateTokens sees no word boundary before the 9, misses
+  // the transaction date entirely, and falls back to the posting date — while
+  // the orphaned day stays glued to the description.
+  text = text.replace(/(\.\d{2})(?=\d)/g, '$1 ');
   text = text.replace(/(\d)(?=(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec))/ig, '$1 ');
   text = text.replace(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?=(\d))/ig, '$1 ');
   text = text.replace(/[ \t]+/g, ' ');
   return text;
+}
+
+const MON = 'Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec';
+
+/**
+ * Lines that belong to the statement's furniture rather than to a transaction.
+ *
+ * The section header ("Transactions") and the billing-range line beneath it
+ * ("28 Jan 2026 to 27 Feb 2026") carry no amount, so without this they buffer
+ * and merge into the first real transaction on every page — gluing
+ * "Transactions to " onto the merchant name and, worse, handing
+ * findDateTokens the range's start date, which then wins as the transaction
+ * date. A 25 Feb charge on page 2 landed on 28 Jan that way.
+ */
+const NOISE_LINE = [
+  /^Page\s*\d+/i,
+  /Statement of Account/i,
+  /Billing date/i,
+  /^Transactions$/i,
+  new RegExp(`^\\d{1,2}\\s+(?:${MON})\\s*(?:\\d{4})?\\s*(?:to|-|–|—)\\s*\\d{1,2}\\s+(?:${MON})\\s*(?:\\d{4})?$`, 'i'),
+  /^Date\s+Posted\s+Description/i,
+  /^Amount in [A-Z]{3}$/i,
+  // A foreign-currency charge prints the original amount on its own line
+  // between the merchant and the peso figure:
+  //
+  //   WISPR WISPRFLOW.AI US
+  //   144.00 U.S.DOLLARS      <- this line
+  //   8,958.235 Aug6 Aug
+  //
+  // Left in, it closes the block early: the row was recorded as US$144.00
+  // with no date, and the ₱8,958.23 it actually cost was dropped. Requiring
+  // the trailing token to be all-caps keeps it clear of real rows, which end
+  // in mixed-case dates.
+  /^[\d,]+\.\d{2}\s+[A-Z][A-Z.]*(?:\s+[A-Z.]+)*$/,
+];
+
+function isNoiseLine(line: string): boolean {
+  return NOISE_LINE.some((re) => re.test(line));
 }
 
 function buildBlocksFromText(text: string): string[] {
@@ -113,12 +169,13 @@ function buildBlocksFromText(text: string): string[] {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^Page\s*\d+/i.test(line) || /Statement of Account/i.test(line) || /Billing date/i.test(line)) {
+    if (isNoiseLine(line)) {
       continue;
     }
     buffer.push(line);
     const amountMatches = findAmountMatches(line);
-    const nextLine = lines[i + 1] ?? '';
+    const rawNext = lines[i + 1] ?? '';
+    const nextLine = isNoiseLine(rawNext) ? '' : rawNext;
     const nextHasAmount = nextLine ? findAmountMatches(nextLine).length > 0 : false;
 
     if (amountMatches.length > 0) {
@@ -179,18 +236,160 @@ export async function extractText(file: File): Promise<string> {
   return data?.text ?? '';
 }
 
+/**
+ * Which source the statement came from.
+ *
+ * Card is tested first and on card-only evidence. The previous rule also
+ * accepted "billing date" and "statement of account", which appear on wallet
+ * statements and utility bills too, so it claimed credit_card for almost any
+ * PDF. A wrong answer here is not cosmetic: it decides which account the
+ * spending is filed under, and the user can correct it in the upload modal.
+ */
 function detectStatementType(text: string): StatementType {
-  if (/credit card|maya black cc|billing date|statement of account/i.test(text)) {
-    return "credit_card";
+  const CARD = /\bcredit card\b|\bmaya black\b|\bcard number\b|\bcredit limit\b|\bcash advance limit\b|\bminimum amount due\b|\btotal amount due\b/i;
+  const WALLET = /\bwallet\b|\be-?money\b|\bgcash\b|\bcash\s?-?\s?in\b|\bcash\s?-?\s?out\b|\bload\s+purchase\b|\bsend money\b/i;
+  const CASH = /\bcash statement\b|\bcash log\b|\bcash expenses?\b/i;
+
+  if (CARD.test(text)) return "credit_card";
+  if (WALLET.test(text)) return "wallet";
+  if (CASH.test(text)) return "cash";
+  return "wallet";
+}
+
+/**
+ * Rows that move money but are not spending.
+ *
+ * Paying the card bill is a transfer between the user's own accounts: the
+ * purchases already recorded where the money went, and counting the payment
+ * too charges the same pesos twice — once at the swipe, again at settlement,
+ * usually in a different month. Refunds are money coming back, which Spendwise
+ * does not model. Both are reported rather than dropped in silence.
+ */
+const PAYMENT_DESC = /\b(bill\s*payment|payment\s*-?\s*thank\s*you|payment\s*received|auto\s*-?\s*debit\s*payment|card\s*payment|settlement)\b/i;
+const REFUND_DESC = /\b(refund|reversal|reversed|charge\s*back|chargeback|credit\s*adjustment|rebate)\b/i;
+
+function classifyRow(
+  tx: ParsedTransaction,
+  statementType: StatementType
+): SkippedRow['reason'] | null {
+  if (PAYMENT_DESC.test(tx.title)) return 'payment';
+  if (REFUND_DESC.test(tx.title)) return 'refund';
+  // On a card statement the bank prints purchases positive and anything
+  // credited back to the card negative. A negative row is therefore never
+  // spending, whatever it calls itself. One that does not name itself a
+  // payment is a merchant credit — a return or refund — which is how a
+  // reversed TikTok order arrives, under the merchant's own name.
+  if (statementType === 'credit_card' && (tx.amount ?? 0) < 0) return 'refund';
+  return null;
+}
+
+/**
+ * Maya wallet statements, which share almost nothing with the card format.
+ *
+ * Each transaction is two lines:
+ *
+ *   6 Jul 2026 Purchased 844CA845B39C -PHP 849.50 PHP 19.72
+ *   10:16:15 AM Pay with PayMaya Wallet QR On Us
+ *
+ * Three things break the card parser here. Amounts are `PHP`-prefixed with the
+ * sign *outside* the number (`-PHP 849.50`), so the generic matcher reads them
+ * as positive. Every row carries a second amount — the running balance — and
+ * the card parser takes the last amount on a line, which is always that
+ * balance rather than the transaction. And because the detail sits on its own
+ * line, block buffering pairs each row with the previous row's text.
+ *
+ * Sign here is unambiguous and is the whole classification: a negative row is
+ * outgoing (spending), a positive one is money received, which Spendwise does
+ * not track.
+ */
+const WALLET_DATE = new RegExp(`^\\d{1,2}\\s+(?:${MON})\\s+\\d{4}$`, 'i');
+/** "Purchased844CA845B39C" — kind and reference ID run together. */
+const WALLET_KIND_REF = /^(.+?)\s*([0-9A-F]{8,})$/;
+/** "-PHP 849.50PHP 19.72" — the transaction amount, then the running balance. */
+const WALLET_AMOUNTS = /^(-?)PHP\s?([\d,]+\.\d{2})PHP\s?[\d,]+\.\d{2}$/;
+/** "Pay with PayMaya Wallet Bills Pay10:31:06 AM" — detail then timestamp. */
+const WALLET_DETAIL = /^(.+?)\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)$/i;
+
+/** True when the text carries the Maya wallet statement's column layout. */
+function looksLikeWalletStatement(text: string): boolean {
+  return /running balance/i.test(text) && /-?PHP\s?[\d,]+\.\d{2}/.test(text);
+}
+
+function parseWalletStatement(text: string): { transactions: ParsedTransaction[]; skipped: SkippedRow[] } {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const transactions: ParsedTransaction[] = [];
+  const skipped: SkippedRow[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    if (!WALLET_DATE.test(lines[i])) continue;
+
+    // Walk forward for this record's other three lines. A small window rather
+    // than fixed offsets, so an extra wrapped line doesn't derail the record.
+    let kind = '';
+    let amountsAt = -1;
+    for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
+      const amounts = WALLET_AMOUNTS.exec(lines[j]);
+      if (amounts) { amountsAt = j; break; }
+      const kindRef = WALLET_KIND_REF.exec(lines[j]);
+      if (kindRef) kind = kindRef[1].trim();
+    }
+    if (amountsAt === -1) continue;
+
+    const [, sign, rawAmount] = WALLET_AMOUNTS.exec(lines[amountsAt])!;
+    const date = resolvePartialDate(lines[i]);
+    const amount = Number(rawAmount.replace(/,/g, ''));
+    if (!Number.isFinite(amount)) continue;
+
+    const detailMatch = WALLET_DETAIL.exec(lines[amountsAt + 1] ?? '');
+    const detail = detailMatch ? detailMatch[1].trim() : '';
+    const title = [kind, detail].filter(Boolean).join(' — ') || 'Wallet transaction';
+
+    if (sign !== '-') {
+      // Money arriving. Spendwise has no income concept, so it is reported
+      // rather than stored — otherwise a ₱20,000 deposit reads as a purchase.
+      skipped.push({ date, title, amount, reason: 'incoming' });
+      continue;
+    }
+
+    // Note: a card settlement paid from this wallet is indistinguishable from
+    // any other Bills Pay row — Maya writes them identically — so it is
+    // imported as spending like the rest. If the user also uploads the card
+    // statement covering the same dates, that one payment is counted twice.
+    // Deliberately left alone: the user renames rows at import, and can
+    // delete one afterwards. See the spending model notes in CLAUDE.md.
+    transactions.push({ date, post: null, title, amount });
   }
-  return "debit";
+
+  return { transactions, skipped };
 }
 
 export function parseTransactions(text: string): ParseResult {
+  const statementType = detectStatementType(text);
+
+  // The two Maya formats have nothing structural in common, so they get their
+  // own readers rather than one set of regexes stretched across both.
+  if (looksLikeWalletStatement(text)) {
+    const { transactions, skipped } = parseWalletStatement(text);
+    return { transactions, statementType, skipped };
+  }
+
   const txText = extractTransactionsText(text);
   const billingRange = extractBillingRange(text);
   const blocks = buildBlocksFromText(txText);
-  const transactions = parseBlocksToTransactions(blocks, billingRange);
-  const statementType = detectStatementType(text);
-  return { transactions, statementType };
+
+  const transactions: ParsedTransaction[] = [];
+  const skipped: SkippedRow[] = [];
+
+  for (const tx of parseBlocksToTransactions(blocks, billingRange)) {
+    const reason = classifyRow(tx, statementType);
+    if (reason) {
+      skipped.push({ date: tx.date ?? null, title: tx.title, amount: Math.abs(tx.amount ?? 0), reason });
+      continue;
+    }
+    // Every surviving row is spending, stored as a positive magnitude. Sign
+    // carries no meaning downstream, which is what made the old model wrong.
+    transactions.push({ ...tx, amount: tx.amount == null ? null : Math.abs(tx.amount) });
+  }
+
+  return { transactions, statementType, skipped };
 }

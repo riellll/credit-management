@@ -1,6 +1,6 @@
 "use client";
 
-import { isCredit, type StatementType } from "@/lib/transactions";
+import { statementTypeLabel, type StatementType } from "@/lib/transactions";
 
 type Tx = {
   date?: string | null;
@@ -30,11 +30,16 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
     s.data.map((t) => ({ ...t, type: t.type ?? s.type, source: s.transaction_name, sourceId: s.id }))
   );
 
-  const getConversionRate = (tx: FlatTx): { label: string; color: string } => {
-    if (tx.amount == null) return { label: "—", color: "#9CA3AF" };
-    return isCredit(tx.amount, tx.type)
-      ? { label: "Credit", color: "#36B76B" }
-      : { label: "Debit", color: "#F4A13A" };
+  // Every row is spending; the only thing worth badging is where it came from.
+  const SOURCE_COLOR: Record<StatementType, string> = {
+    credit_card: "#36B76B",
+    wallet: "#F4A13A",
+    cash: "#6B7280",
+  };
+
+  const getSourceBadge = (tx: FlatTx): { label: string; color: string } => {
+    if (!tx.type) return { label: "—", color: "#9CA3AF" };
+    return { label: statementTypeLabel(tx.type), color: SOURCE_COLOR[tx.type] ?? "#9CA3AF" };
   };
 
   return (
@@ -85,7 +90,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
           <table className="w-full">
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border-base)" }}>
-                {["Transaction", "Date", "Post Date", "Type", "Amount"].map((col) => (
+                {["Transaction", "Date", "Post Date", "Source", "Amount"].map((col) => (
                   <th
                     key={col}
                     className="px-5 py-3 text-left"
@@ -98,8 +103,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
             </thead>
             <tbody>
               {allTxs.slice(0, 50).map((tx, i) => {
-                const { label: typeLabel, color: typeColor } = getConversionRate(tx);
-                const credit = isCredit(tx.amount, tx.type);
+                const { label: typeLabel, color: typeColor } = getSourceBadge(tx);
                 return (
                   <tr
                     key={i}
@@ -141,7 +145,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
                           fontSize: "11px",
                           fontWeight: 600,
                           color: typeColor,
-                          backgroundColor: typeColor === "#36B76B" ? "#D4F1E0" : "rgba(244,161,58,0.12)",
+                          backgroundColor: `${typeColor}1F`,
                           padding: "2px 8px",
                           borderRadius: "4px",
                         }}
@@ -155,11 +159,11 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
                         style={{
                           fontSize: "12px",
                           fontWeight: 600,
-                          color: typeof tx.amount === "number" ? (credit ? "#36B76B" : "#EF4444") : "#9CA3AF",
+                          color: typeof tx.amount === "number" ? "var(--text-primary)" : "var(--text-tertiary)",
                         }}
                       >
                         {typeof tx.amount === "number"
-                          ? `${credit ? "+" : "-"}₱${Math.abs(tx.amount).toFixed(2)}`
+                          ? `₱${Math.abs(tx.amount).toFixed(2)}`
                           : "—"}
                       </span>
                     </td>

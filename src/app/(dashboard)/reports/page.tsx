@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
+import { totalSpend, spendByType, spendOf } from "@/lib/transactions";
 
 export default function ReportsPage() {
   const router = useRouter();
@@ -24,9 +25,12 @@ export default function ReportsPage() {
     }
   }, [savedTransactions]);
 
-  const allTxs = useMemo(() => savedTransactions.flatMap((s) => s.data), [savedTransactions]);
-  const grandIncome = allTxs.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
-  const grandSpend = allTxs.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
+  const allTxs = useMemo(
+    () => savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type }))),
+    [savedTransactions]
+  );
+  const grandSpend = totalSpend(allTxs);
+  const grandBySource = spendByType(allTxs);
 
   const fmt = (n: number) =>
     n >= 1_000_000 ? `₱${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `₱${(n / 1_000).toFixed(1)}K` : `₱${n.toFixed(2)}`;
@@ -142,8 +146,8 @@ export default function ReportsPage() {
           {/* Grand summary cards */}
           <div className="grid grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
             {[
-              { label: "Total Credits (all)", value: fmt(grandIncome), color: "#36B76B" },
-              { label: "Total Debits (all)", value: fmt(grandSpend), color: "#F4A13A" },
+              { label: "Total Spend (all)", value: fmt(grandSpend), color: "#F4A13A" },
+              { label: "On Credit Card", value: fmt(grandBySource.credit_card), color: "#36B76B" },
               { label: "Statements Uploaded", value: savedTransactions.length.toString(), color: "#6B7280" },
             ].map((c) => (
               <div
@@ -184,10 +188,12 @@ export default function ReportsPage() {
           ) : (
             <div className="flex flex-col gap-3">
               {savedTransactions.map((stmt, idx) => {
-                const stmtIncome = stmt.data.reduce((s, t) => s + (t.amount && t.amount > 0 ? t.amount : 0), 0);
-                const stmtSpend = stmt.data.reduce((s, t) => s + (t.amount && t.amount < 0 ? Math.abs(t.amount) : 0), 0);
-                const net = stmtIncome - stmtSpend;
-                const spendPct = stmtIncome > 0 ? Math.min(100, (stmtSpend / stmtIncome) * 100) : 0;
+                const stmtSpend = totalSpend(stmt.data);
+                const stmtCount = stmt.data.length;
+                const stmtAvg = stmtCount > 0 ? stmtSpend / stmtCount : 0;
+                // Bar shows this statement's weight against the largest one,
+                // since there is no income to measure spending against.
+                const spendPct = grandSpend > 0 ? Math.min(100, (stmtSpend / grandSpend) * 100) : 0;
                 const isOpen = expanded === stmt.id;
                 const uploadedDate = new Date(stmt.createdAt).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 
@@ -230,18 +236,16 @@ export default function ReportsPage() {
 
                       <div className="flex items-center gap-6">
                         <div className="text-right">
-                          <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Credits</p>
-                          <p style={{ fontSize: "13px", fontWeight: 600, color: "#36B76B" }}>{fmt(stmtIncome)}</p>
-                        </div>
-                        <div className="text-right">
-                          <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Debits</p>
+                          <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Spent</p>
                           <p style={{ fontSize: "13px", fontWeight: 600, color: "#F4A13A" }}>{fmt(stmtSpend)}</p>
                         </div>
                         <div className="text-right">
-                          <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Net</p>
-                          <p style={{ fontSize: "13px", fontWeight: 600, color: net >= 0 ? "#36B76B" : "#EF4444" }}>
-                            {net >= 0 ? "+" : ""}{fmt(Math.abs(net))}
-                          </p>
+                          <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Average</p>
+                          <p style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>{fmt(stmtAvg)}</p>
+                        </div>
+                        <div className="text-right">
+                          <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Share</p>
+                          <p style={{ fontSize: "13px", fontWeight: 600, color: "#36B76B" }}>{spendPct.toFixed(0)}%</p>
                         </div>
                         <div className="text-right">
                           {/* Delete statement button */}
@@ -343,9 +347,9 @@ export default function ReportsPage() {
                                     <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>{tx.date ?? "—"}</span>
                                   </td>
                                   <td className="px-5 py-2.5">
-                                    <span style={{ fontSize: "12px", fontWeight: 600, color: tx.amount && tx.amount > 0 ? "#36B76B" : tx.amount && tx.amount < 0 ? "#EF4444" : "#9CA3AF" }}>
+                                    <span style={{ fontSize: "12px", fontWeight: 600, color: typeof tx.amount === "number" ? "var(--text-primary)" : "var(--text-tertiary)" }}>
                                       {typeof tx.amount === "number"
-                                        ? `${tx.amount > 0 ? "+" : ""}₱${Math.abs(tx.amount).toFixed(2)}`
+                                        ? `₱${spendOf(tx.amount).toFixed(2)}`
                                         : "—"}
                                     </span>
                                   </td>

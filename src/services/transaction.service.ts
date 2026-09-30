@@ -1,7 +1,8 @@
 import { Types } from 'mongoose';
+import { createHash } from 'crypto';
 import connectDB from '@/lib/mongodb';
 import Transaction from '@/models/Transaction';
-import type { StatementType } from '@/services/pdf.service';
+import type { StatementType } from '@/lib/transactions';
 
 export type ParsedTxInput = {
   date?: string | null;
@@ -27,32 +28,130 @@ export type StatementGroup = {
   }[];
 };
 
+export type ImportResult = {
+  id: string;
+  transaction_name: string;
+  /** Rows written on this import. */
+  inserted: number;
+  /** Rows rejected because this user already holds an identical one. */
+  duplicates: number;
+};
+
+const DUPLICATE_KEY = 11000;
+
+/**
+ * Identity of a spending row, independent of which upload carried it.
+ *
+ * Re-uploading a statement regenerates the same fingerprints, so the unique
+ * index rejects the second copy instead of doubling the user's spending.
+ *
+ * The description is deliberately **not** part of this. Rows are renameable at
+ * import — a wallet statement labels every bill identically, so renaming one
+ * to "Meralco" is how it reaches a category — and hashing the description made
+ * that rename silently forfeit the row's duplicate protection: on re-import it
+ * parsed under its original name, hashed differently, and landed as a second
+ * copy. Identity has to come from things a rename cannot touch.
+ *
+ * `type` keeps a ₱405 wallet charge from colliding with a ₱405 card charge on
+ * the same day, and the occurrence counter keeps genuinely repeated charges —
+ * two identical coffees on one day — distinct, while a re-import reproduces
+ * both and is still rejected.
+ */
+export function buildFingerprint(
+  date: Date,
+  amount: number,
+  type: StatementType,
+  occurrence: number
+): string {
+  const day = date.toISOString().split('T')[0];
+  return createHash('sha256')
+    .update(`${day}|${amount.toFixed(2)}|${type}|${occurrence}`)
+    .digest('hex');
+}
+
+/** Assigns each row its 0-based index among identical rows in the same batch. */
+function withOccurrence<T>(rows: T[], key: (row: T) => string): { row: T; occurrence: number }[] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const k = key(row);
+    const occurrence = seen.get(k) ?? 0;
+    seen.set(k, occurrence + 1);
+    return { row, occurrence };
+  });
+}
+
+type BulkError = {
+  insertedDocs?: unknown[];
+  writeErrors?: { err?: { code?: number }; code?: number }[];
+};
+
+/**
+ * insertMany, tolerating duplicate-key rejections but nothing else.
+ *
+ * `ordered: false` lets every non-duplicate row land even when some rows in
+ * the batch are already held — important when a statement overlaps one that
+ * was imported earlier.
+ */
+async function insertSkippingDuplicates(docs: Record<string, unknown>[]): Promise<number> {
+  if (!docs.length) return 0;
+  try {
+    const written = await Transaction.insertMany(docs, { ordered: false });
+    return written.length;
+  } catch (error) {
+    const bulk = error as BulkError;
+    if (!Array.isArray(bulk.insertedDocs)) throw error;
+
+    const failures = bulk.writeErrors ?? [];
+    const notDuplicate = failures.filter((w) => (w.err?.code ?? w.code) !== DUPLICATE_KEY);
+    if (notDuplicate.length) throw error;
+
+    return bulk.insertedDocs.length;
+  }
+}
+
 export async function createTransactions(
   txInputs: ParsedTxInput[],
   userId: string,
   statementName: string,
-  statementType: StatementType = "debit"
-): Promise<{ id: string; transaction_name: string; count: number }> {
+  statementType: StatementType = "wallet"
+): Promise<ImportResult> {
   await connectDB();
 
   const statementId = new Types.ObjectId();
 
-  const docs = txInputs.map((tx) => ({
-    user_id: userId,
+  const prepared = txInputs.map((tx) => ({
     date: tx.date ? new Date(tx.date) : new Date(),
-    amount: tx.amount ?? 0,
+    // Every imported row is spending, stored as a positive magnitude.
+    amount: Math.abs(tx.amount ?? 0),
     description: tx.title,
+  }));
+
+  const docs = withOccurrence(
+    prepared,
+    (p) => `${p.date.toISOString().split('T')[0]}|${p.amount.toFixed(2)}`
+  ).map(({ row, occurrence }) => ({
+    user_id: userId,
+    date: row.date,
+    amount: row.amount,
+    description: row.description,
     type: statementType,
     statement_id: statementId,
     statement_name: statementName,
+    fingerprint: buildFingerprint(row.date, row.amount, statementType, occurrence),
   }));
 
-  await Transaction.insertMany(docs);
+  const inserted = await insertSkippingDuplicates(docs);
 
-  return { id: statementId.toString(), transaction_name: statementName, count: docs.length };
+  return {
+    id: statementId.toString(),
+    transaction_name: statementName,
+    inserted,
+    duplicates: docs.length - inserted,
+  };
 }
 
-// Manual entries are non-card spend only; card spend comes from PDF uploads.
+// Manual entries cover spending that never appears on a statement. Card spend
+// comes from PDF uploads, so a card is not offered here.
 export type ManualTxType = Exclude<StatementType, "credit_card">;
 
 export type ManualTxInput = {
@@ -67,7 +166,7 @@ export type ManualTxInput = {
 export async function createManualTransactions(
   rows: ManualTxInput[],
   userId: string
-): Promise<{ id: string; transaction_name: string; count: number }[]> {
+): Promise<ImportResult[]> {
   await connectDB();
 
   const groups = new Map<string, { statementId: Types.ObjectId; name: string; rows: ManualTxInput[] }>();
@@ -84,29 +183,38 @@ export async function createManualTransactions(
     groups.get(key)!.rows.push(row);
   }
 
-  const docs = [];
-  const result: { id: string; transaction_name: string; count: number }[] = [];
+  const results: ImportResult[] = [];
 
   for (const group of groups.values()) {
-    for (const row of group.rows) {
-      docs.push({
+    const docs = withOccurrence(
+      group.rows,
+      (r) => `${r.date}|${Math.abs(r.amount).toFixed(2)}|${r.type}`
+    ).map(({ row, occurrence }) => {
+      const date = new Date(row.date);
+      const amount = Math.abs(row.amount);
+      return {
         user_id: userId,
-        date: new Date(row.date),
-        // Manual entries are always expenses (money out), so store as negative
-        // regardless of how the amount was typed.
-        amount: -Math.abs(row.amount),
+        date,
+        amount,
         description: row.description,
         type: row.type,
         statement_id: group.statementId,
         statement_name: group.name,
-      });
-    }
-    result.push({ id: group.statementId.toString(), transaction_name: group.name, count: group.rows.length });
+        fingerprint: buildFingerprint(date, amount, row.type, occurrence),
+      };
+    });
+
+    const inserted = await insertSkippingDuplicates(docs);
+
+    results.push({
+      id: group.statementId.toString(),
+      transaction_name: group.name,
+      inserted,
+      duplicates: docs.length - inserted,
+    });
   }
 
-  await Transaction.insertMany(docs);
-
-  return result;
+  return results;
 }
 
 export async function deleteStatement(statementId: string, userId: string): Promise<number> {
