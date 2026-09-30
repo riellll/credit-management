@@ -170,6 +170,12 @@ The Claude review runs the repo's own [`/review`](.claude/skills/review/SKILL.md
 skill, so the checklist it applies is the same one a human follows and lives
 in version control next to the code it describes.
 
+It needs an `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) repository
+secret and the [Claude GitHub App](https://github.com/apps/claude) installed.
+Without a secret the job fails deliberately rather than passing, because a
+review job that reports success without reading any code is indistinguishable
+from real coverage.
+
 Treat its output as a **well-informed colleague, not an oracle**: verify each
 finding against the code before acting. It is good at the mechanical checks
 that are easy to miss under deadline — a missing `requireSession()`, a query
