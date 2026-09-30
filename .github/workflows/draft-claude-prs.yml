@@ -24,7 +24,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
+    # convertPullRequestToDraft is refused with "Resource not accessible by
+    # integration" unless the token also has contents: write — pull-requests:
+    # write alone is not enough. No step checks out or runs PR code.
     permissions:
+      contents: write
       pull-requests: write
 
     steps:
