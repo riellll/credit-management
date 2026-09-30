@@ -29,7 +29,10 @@ export type SavedTransaction = {
 export const transactionsKey = (userId: string | undefined) => ["transactions", userId] as const;
 
 async function fetchTransactions(): Promise<SavedTransaction[]> {
-  const res = await fetch("/api/transactions");
+  // `cache: "no-store"` matters as much as the server's no-store header: without
+  // it the browser may answer this from its own HTTP cache and show a
+  // transaction list that no longer matches the account (see useBilling.ts).
+  const res = await fetch("/api/transactions", { cache: "no-store" });
   const data = await res.json();
   if (!res.ok || !data.success) {
     throw new Error(data?.error ?? "Failed to fetch transactions");
