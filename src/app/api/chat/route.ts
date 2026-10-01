@@ -112,7 +112,7 @@ tracks spending only.
 ${txLines || 'No transactions available yet.'}
 
 ## Adding transactions
-If the user describes a purchase ("I spent $12 on coffee yesterday") or shares a photo of a
+If the user describes a purchase ("I spent ₱12 on coffee yesterday") or shares a photo of a
 receipt or statement, use the propose_transaction tool to suggest adding it. If the photo has
 multiple line items, call the tool once per NEW item — the user can confirm them individually
 or all at once, so proposing several in one turn is expected and fine. Skip any item that
@@ -128,7 +128,7 @@ unclear. This tool never saves anything by itself; the user always confirms in t
 - You can also answer general personal finance questions (budgeting, saving tips, etc.).
 - If the user hasn't uploaded any statements yet, encourage them to upload a PDF.
 - Be conversational and helpful. Keep responses focused — don't dump all data unless asked.
-- Format numbers with 2 decimal places and use $ prefix.`;
+- Format numbers with 2 decimal places and use ₱ prefix.`;
 }
 
 function isAllowedImageType(value: unknown): value is AllowedImageType {

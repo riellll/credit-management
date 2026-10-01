@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
@@ -57,6 +57,15 @@ export default function TransactionsPage() {
 
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
   const paginated = filtered.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
+
+  // Search and filter changes reset `page` themselves, but deleting a
+  // transaction doesn't — so deleting the last row on, say, page 2 left
+  // `page` at 2 after `filtered` shrank to one page, and the table rendered
+  // "No transactions match your search" with no control left to get back to
+  // page 1, even though every other transaction was still there.
+  useEffect(() => {
+    if (page > totalPages) setPage(Math.max(1, totalPages));
+  }, [page, totalPages]);
 
   const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount), 0);
   const bySource = spendByType(allTxs);
