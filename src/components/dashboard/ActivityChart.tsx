@@ -56,7 +56,11 @@ export default function ActivityChart({ savedTransactions }: Props) {
   const max = Math.max(...card, ...own, 1);
   const chartH = 180;
 
-  const yLabels = [0, 1250, 2500, 3750, 5000];
+  // Derived from the same `max` the bars are scaled against, so the axis
+  // always matches what the bars actually show — a fixed [0, 1250, ...,
+  // 5000] scale disagreed with `max` for any week that didn't top out near
+  // ₱5k, making the chart misleading in both directions.
+  const yLabels = [0, max * 0.25, max * 0.5, max * 0.75, max];
 
   return (
     <div
@@ -98,9 +102,9 @@ export default function ActivityChart({ savedTransactions }: Props) {
       <div className="flex gap-3">
         {/* Y-axis */}
         <div className="flex flex-col justify-between pb-6" style={{ height: `${chartH + 24}px` }}>
-          {[...yLabels].reverse().map((v) => (
-            <span key={v} style={{ fontSize: "10px", color: "var(--text-tertiary)", lineHeight: 1 }}>
-              {v >= 1000 ? `${v / 1000}k` : v}
+          {[...yLabels].reverse().map((v, i) => (
+            <span key={i} style={{ fontSize: "10px", color: "var(--text-tertiary)", lineHeight: 1 }}>
+              {v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v.toFixed(0)}
             </span>
           ))}
         </div>
