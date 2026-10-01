@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useSession } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -13,6 +14,15 @@ export default function OnboardingPage() {
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { data: session, isPending, refetch } = useSession();
+
+  // Middleware only checks that a session cookie exists, so validity and
+  // onboarding state are checked here against the real session.
+  useEffect(() => {
+    if (isPending) return;
+    if (!session) router.replace("/login");
+    else if (session.user.isOnboarded) router.replace("/");
+  }, [session, isPending, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,9 +62,11 @@ export default function OnboardingPage() {
         return;
       }
 
-      // Redirect to main app and refresh to update middleware cache
+      // The dashboard layout gates on the client-side session, which still
+      // holds `isOnboarded: false` until refetched — skipping this bounces the
+      // user straight back here.
+      await refetch();
       router.push("/");
-      router.refresh();
     } catch (err) {
       setError((err as Error).message);
       setLoading(false);

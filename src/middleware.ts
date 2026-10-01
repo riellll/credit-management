@@ -1,24 +1,25 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { auth } from '@/lib/auth';
-import connectDB from '@/lib/mongodb';
-import mongoose from 'mongoose';
-import { ObjectId } from 'mongodb';
+import { getSessionCookie } from 'better-auth/cookies';
 
-export async function middleware(request: NextRequest) {
+/**
+ * Optimistic redirect only — this checks that a session cookie is *present*,
+ * not that it is valid, and never touches the database.
+ *
+ * It used to validate the session and look up `isOnboarded` in MongoDB on the
+ * Node runtime for nearly every request, which turned each page view and API
+ * call into a billed function invocation waiting on two database round-trips.
+ * The real checks live where the data is used:
+ *   - API routes call `requireSession()` / `requireAdmin()` (see authz.ts),
+ *     which is why `/api` is excluded from the matcher below.
+ *   - The dashboard layout and onboarding page read the validated session and
+ *     handle the `isOnboarded` redirects themselves.
+ */
+export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  const hasSession = getSessionCookie(request) !== null;
 
-  // Get session from Better Auth
-  const session = await auth.api.getSession({
-    headers: request.headers,
-  });
-
-  // Public routes that don't require authentication
-  // NOTE: /api/webhooks/* and /api/cron/* must stay public — PayMongo and the
-  // Vercel Cron scheduler both call these with no session, so requiring one
-  // here would redirect every call to /login. Each authenticates the caller
-  // itself instead: webhooks verify the provider's request signature, cron
-  // routes check a shared CRON_SECRET.
+  // Public routes that don't require authentication.
   const isPublicRoute = pathname.startsWith('/login') ||
                         // Entry point for demo sandboxes. It has to be reachable
                         // without a session — creating one is the whole point —
@@ -26,68 +27,18 @@ export async function middleware(request: NextRequest) {
                         // before anything is created.
                         pathname === '/demo' ||
                         pathname.startsWith('/privacy') ||
-                        pathname.startsWith('/terms') ||
-                        pathname.startsWith('/api/auth') ||
-                        pathname.startsWith('/api/webhooks') ||
-                        pathname.startsWith('/api/cron') ||
-                        pathname.startsWith('/_next') ||
-                        pathname.startsWith('/favicon.ico');
+                        pathname.startsWith('/terms');
 
-  // If accessing a public route, allow
+  // Signed-in users visiting /login are sent home by the login page itself,
+  // not here. A cookie that is present but invalid (e.g. signed with a rotated
+  // BETTER_AUTH_SECRET) is not cleared by Better Auth, so redirecting on mere
+  // presence would loop /login -> / -> /login forever.
   if (isPublicRoute) {
-    // If authenticated user tries to access login, redirect to home
-    if (pathname.startsWith('/login') && session) {
-      return NextResponse.redirect(new URL('/', request.url));
-    }
     return NextResponse.next();
   }
 
-  // For protected routes, check authentication
-  if (!session) {
-    // Not authenticated, redirect to login
+  if (!hasSession) {
     return NextResponse.redirect(new URL('/login', request.url));
-  }
-
-  // User is authenticated, check onboarding status using native MongoDB driver
-  // This avoids Mongoose schema conflicts with Better Auth
-  // Only check onboarding for non-API routes and non-onboarding pages
-  if (!pathname.startsWith('/api') && !pathname.startsWith('/onboarding')) {
-    try {
-      await connectDB();
-      const db = mongoose.connection.db;
-      if (db) {
-        const userCollection = db.collection('user');
-        const user = await userCollection.findOne({ _id: new ObjectId(session.user.id) });
-
-        if (user && !user.isOnboarded) {
-          // User needs onboarding, redirect to onboarding page
-          return NextResponse.redirect(new URL('/onboarding', request.url));
-        }
-      }
-    } catch (error) {
-      console.error('Error checking onboarding status in middleware:', error);
-      // On database error, redirect to onboarding to be safe
-      return NextResponse.redirect(new URL('/onboarding', request.url));
-    }
-  }
-
-  // If accessing onboarding page but already onboarded, redirect to home
-  if (pathname.startsWith('/onboarding')) {
-    try {
-      await connectDB();
-      const db = mongoose.connection.db;
-      if (db) {
-        const userCollection = db.collection('user');
-        const user = await userCollection.findOne({ _id: new ObjectId(session.user.id) });
-
-        if (user && user.isOnboarded) {
-          return NextResponse.redirect(new URL('/', request.url));
-        }
-      }
-    } catch (error) {
-      console.error('Error checking onboarding status in middleware:', error);
-      // On error, allow access to onboarding page
-    }
   }
 
   return NextResponse.next();
@@ -96,9 +47,12 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * Match all request paths except static files and images
+     * Pages only. Skipped:
+     *   - api: every route authenticates itself (webhooks by signature, cron
+     *     by CRON_SECRET, the rest via authz.ts) and must not get an HTML
+     *     redirect in place of a 401
+     *   - Next.js assets and any file with an extension (public/ images etc.)
      */
-    '/((?!_next/static|_next/image|favicon.ico).*)',
+    '/((?!api|_next/static|_next/image|favicon.ico|.*\\.[\\w]+$).*)',
   ],
-  runtime: 'nodejs', // Use Node.js runtime to support MongoDB/Mongoose
 };
