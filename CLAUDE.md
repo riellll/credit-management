@@ -45,16 +45,19 @@ DEMO_GLOBAL_CHAT_DAILY_CAP= # Total AI messages ALL demo sandboxes share per day
 
 ### Authentication Flow
 
-Better Auth handles Google OAuth end-to-end. The session is stored in MongoDB's `session` collection. [src/middleware.ts](src/middleware.ts) intercepts all routes:
-- Unauthenticated → redirect to `/login`
-- Authenticated but `isOnboarded: false` → redirect to `/onboarding`
-- Authenticated + onboarded → allow through
+Better Auth handles Google OAuth end-to-end. The session is stored in MongoDB's `session` collection.
+
+[src/middleware.ts](src/middleware.ts) is an **optimistic, cookie-presence check only** — it runs on page routes (not `/api`, not static files), never validates the session, and never touches the database. No session cookie → redirect to `/login`. Everything else is enforced where the data is used:
+- `isOnboarded` redirects live in the `(dashboard)` layout and the onboarding page, read off the validated session (`isOnboarded` is a Better Auth `additionalField`, typed on the client via `inferAdditionalFields`).
+- The signed-in `/login` → `/` redirect lives in the login page, which validates the session server-side. Do **not** move it back to middleware: a present-but-invalid cookie (e.g. after rotating `BETTER_AUTH_SECRET`) is not cleared by Better Auth, so redirecting on cookie presence loops `/login` ↔ `/`.
+
+Do not add DB calls back into middleware. It previously validated the session and queried `isOnboarded` on the Node runtime for nearly every request, which made each page view and API call a billed Vercel function invocation waiting on two MongoDB round-trips.
 
 The auth server is configured in [src/lib/auth.ts](src/lib/auth.ts), and the client helper in [src/lib/auth-client.ts](src/lib/auth-client.ts). The route handler at `src/app/api/auth/[...all]/route.ts` proxies all OAuth callbacks.
 
 ### Authorization Convention (IMPORTANT)
 
-The middleware only checks *authentication* (is there a session). It does **not** do per-resource authorization. Any API route that reads or mutates data must enforce access itself using the helpers in [src/lib/authz.ts](src/lib/authz.ts):
+The middleware only checks that a session cookie *exists*, and does not run on `/api` at all. It does **not** do per-resource authorization. Any API route that reads or mutates data must enforce access itself using the helpers in [src/lib/authz.ts](src/lib/authz.ts):
 
 - `requireSession()` — for routes that act only on the caller's own data; scope all queries by `session.user.id`.
 - `requireAdmin()` — for routes that touch other users' data (e.g. `/api/user/list`, `/api/user/delete/[userId]`). Admins are defined by the `ADMIN_EMAILS` env var.

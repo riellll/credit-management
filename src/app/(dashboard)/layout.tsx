@@ -31,6 +31,12 @@ export default function DashboardLayout({ children }: Props) {
     redirect("/login");
   }
 
+  // Middleware only sees whether a cookie exists, so the onboarding gate lives
+  // here, on the validated session that is already loaded.
+  if (!session.user.isOnboarded) {
+    redirect("/onboarding");
+  }
+
   return (
     <QueryProvider>
       <AIChatProvider>
