@@ -18,3 +18,16 @@ export function todayLocalISO(): string {
   const offsetMs = d.getTimezoneOffset() * 60_000;
   return new Date(d.getTime() - offsetMs).toISOString().split("T")[0];
 }
+
+/**
+ * Neutralizes CSV formula injection (CWE-1236): prefixing a leading
+ * `=`, `+`, `-`, or `@` with an apostrophe stops Excel/Sheets from
+ * evaluating the cell as a formula when the exported file is opened.
+ * Quoting a CSV field (for embedded commas/quotes) does not by itself
+ * prevent this — the leading character still triggers it — so this is
+ * applied independently wherever a field holds free text a user can set,
+ * such as a transaction title or a renamed statement.
+ */
+export function neutralizeCsvFormula(value: string): string {
+  return /^[=+\-@]/.test(value) ? `'${value}` : value;
+}
