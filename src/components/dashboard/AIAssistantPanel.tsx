@@ -33,7 +33,7 @@ type Message = {
 
 const QUICK_OPTIONS = [
   { icon: "📊", title: "Spending Summary", caption: "Analyze total spend by category" },
-  { icon: "📈", title: "Income Analysis", caption: "Review income trends and sources" },
+  { icon: "💳", title: "Spending by Source", caption: "Break down spending by card, wallet, and cash" },
   { icon: "⚠️", title: "Unusual Activity", caption: "Flag large or irregular transactions" },
 ];
 
