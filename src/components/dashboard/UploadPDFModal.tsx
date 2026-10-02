@@ -6,6 +6,7 @@ import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import DemoUploadNotice from "@/components/dashboard/DemoUploadNotice";
 import { STATEMENT_TYPES, statementTypeLabel, type StatementType } from "@/lib/transactions";
+import { todayLocalISO } from "@/lib/utils";
 
 type ParsedTx = {
   date?: string | null;
@@ -67,7 +68,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
     setTransactions([]);
     setSkipped([]);
     setSavedNote("");
-    if (f) setStatementName(`Statement_${new Date().toISOString().split("T")[0]}`);
+    if (f) setStatementName(`Statement_${todayLocalISO()}`);
   }
 
   async function handleParse() {

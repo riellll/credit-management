@@ -23,6 +23,7 @@ function BillingContent() {
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [redirecting, setRedirecting] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [confirmTimedOut, setConfirmTimedOut] = useState(false);
   const [showExtendConfirm, setShowExtendConfirm] = useState(false);
 
   const returnStatus = params.get("status");
@@ -42,6 +43,7 @@ function BillingContent() {
     if (returnStatus !== "success" || isPro || !userId) return;
 
     setConfirming(true);
+    setConfirmTimedOut(false);
     let attempts = 0;
     pollRef.current = setInterval(() => {
       attempts += 1;
@@ -49,6 +51,10 @@ function BillingContent() {
       if (attempts >= 10) {
         if (pollRef.current) clearInterval(pollRef.current);
         setConfirming(false);
+        // The webhook still hasn't landed after 20s of polling. Pro may well
+        // activate moments later, but silently reverting to the "Confirming…"
+        // banner's absence leaves the page looking like the upgrade failed.
+        setConfirmTimedOut(true);
       }
     }, 2000);
 
@@ -62,6 +68,7 @@ function BillingContent() {
     if (isPro && returnStatus) {
       if (pollRef.current) clearInterval(pollRef.current);
       setConfirming(false);
+      setConfirmTimedOut(false);
       router.replace("/billing");
     }
   }, [isPro, returnStatus, router]);
@@ -125,6 +132,18 @@ function BillingContent() {
             <div className="w-4 h-4 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
             <p style={{ fontSize: "13px", color: "#36B76B" }}>
               Confirming your payment with PayMongo…
+            </p>
+          </div>
+        )}
+
+        {confirmTimedOut && !isPro && (
+          <div
+            className="mb-4 rounded-lg px-4 py-3"
+            style={{ backgroundColor: "rgba(244, 161, 58, 0.1)", border: "1px solid rgba(244, 161, 58, 0.3)" }}
+          >
+            <p style={{ fontSize: "13px", color: "#F4A13A" }}>
+              Still waiting on confirmation from PayMongo — this can take a minute. Refresh this page shortly,
+              or check back later; you have not been charged twice either way.
             </p>
           </div>
         )}
