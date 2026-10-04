@@ -35,6 +35,20 @@ export function isStatementType(value: unknown): value is StatementType {
 }
 
 /**
+ * Parses a "YYYY-MM-DD" transaction date as a local calendar date, not UTC
+ * midnight. `new Date("2026-03-01")` is parsed as UTC per spec; reading it
+ * back with local getters (`getMonth`, `getFullYear`) shifts the date
+ * backward a day for any viewer west of UTC, which also shifts which month
+ * a 1st-of-month transaction counts toward.
+ */
+export function parseTransactionDate(dateStr: string | null | undefined): Date | null {
+  if (!dateStr) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+/**
  * Amount spent, as a positive number.
  *
  * Amounts are stored as positive magnitudes, so this is mostly a guard against
@@ -87,9 +101,8 @@ export function computeMonthlyTrends(
   const byMonth = new Map<number, { spend: number; card: number; count: number }>();
 
   for (const row of rows) {
-    if (!row.date) continue;
-    const d = new Date(row.date);
-    if (isNaN(d.getTime())) continue;
+    const d = parseTransactionDate(row.date);
+    if (!d) continue;
     const key = d.getFullYear() * 12 + d.getMonth();
     const bucket = byMonth.get(key) ?? { spend: 0, card: 0, count: 0 };
     const spent = spendOf(row.amount);
