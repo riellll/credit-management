@@ -3,6 +3,7 @@ import connectDB from '@/lib/mongodb';
 import BetterAuthUser from '@/models/BetterAuthUser';
 import { claimDueRenewalReminders } from '@/services/payment.service';
 import { sendRenewalReminderEmail } from '@/lib/email';
+import { verifyCronSecret } from '@/lib/authz';
 
 /**
  * Runs once a day (see vercel.json). Finds Pro passes entering the 14-day or
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
   }
 
   const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${cronSecret}`) {
+  if (!verifyCronSecret(authHeader, cronSecret)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

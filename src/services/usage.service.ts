@@ -146,3 +146,24 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
     monthlyRemaining: limits.monthly - monthCount - 1,
   };
 }
+
+/**
+ * Reverses the single increment `consumeChatQuota` just made for this user
+ * (and, for a demo sandbox, the shared global counter too), for when the
+ * Anthropic call that quota was meant to pay for never produced a response —
+ * an outright failure (bad API key, no credits, provider error) shouldn't
+ * also cost the user part of their daily/monthly allowance.
+ */
+export async function refundChatQuota(userId: string, plan: PlanId): Promise<void> {
+  await connectDB();
+  const { dayKey, monthKey } = periodKeys();
+
+  const refunds = [
+    ChatUsage.updateOne({ user_id: userId, period: dayKey }, { $inc: { count: -1 } }),
+    ChatUsage.updateOne({ user_id: userId, period: monthKey }, { $inc: { count: -1 } }),
+  ];
+  if (plan === 'demo') {
+    refunds.push(ChatUsage.updateOne({ user_id: DEMO_GLOBAL_USAGE_KEY, period: dayKey }, { $inc: { count: -1 } }));
+  }
+  await Promise.all(refunds);
+}

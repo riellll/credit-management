@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'crypto';
 import { headers } from 'next/headers';
 import { auth } from '@/lib/auth';
 
@@ -38,4 +39,17 @@ export async function requireAdmin(): Promise<AuthzResult> {
     return { ok: false, status: 403, message: 'Forbidden' };
   }
   return result;
+}
+
+/**
+ * Compares a cron request's `Authorization` header against the expected
+ * `Bearer <CRON_SECRET>` value in constant time, the same way paymongo.ts
+ * verifies webhook signatures — a plain `!==` on a shared secret is a timing
+ * side-channel otherwise.
+ */
+export function verifyCronSecret(authHeader: string | null, cronSecret: string): boolean {
+  const expected = Buffer.from(`Bearer ${cronSecret}`, 'utf8');
+  const provided = Buffer.from(authHeader ?? '', 'utf8');
+  if (expected.length !== provided.length) return false;
+  return timingSafeEqual(expected, provided);
 }

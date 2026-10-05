@@ -3,7 +3,7 @@ import { headers } from 'next/headers';
 import Anthropic from '@anthropic-ai/sdk';
 import { auth } from '@/lib/auth';
 import { getTransactionsByUser } from '@/services/transaction.service';
-import { consumeChatQuota } from '@/services/usage.service';
+import { consumeChatQuota, refundChatQuota } from '@/services/usage.service';
 import { spendOf, spendByType, statementTypeLabel } from '@/lib/transactions';
 
 const client = new Anthropic();
@@ -168,6 +168,12 @@ function normalizeContent(content: unknown): string | ChatContentBlock[] | null 
 }
 
 export async function POST(request: NextRequest) {
+  // Set once consumeChatQuota has actually incremented this user's counters,
+  // so a failure further down (reached only before the streamed Response is
+  // returned — see the catch block) can refund it instead of charging the
+  // user's allowance for a request that produced no AI response.
+  let quotaConsumedFor: { userId: string; plan: Awaited<ReturnType<typeof consumeChatQuota>>['plan'] } | null = null;
+
   try {
     const session = await auth.api.getSession({ headers: await headers() });
     if (!session) {
@@ -206,6 +212,7 @@ export async function POST(request: NextRequest) {
         { status: 429 }
       );
     }
+    quotaConsumedFor = { userId: session.user.id, plan: quota.plan };
 
     const transactions = await getTransactionsByUser(session.user.id);
     const systemPrompt = buildSystemPrompt(transactions);
@@ -298,6 +305,12 @@ export async function POST(request: NextRequest) {
     });
   } catch (error) {
     console.error('Chat API error:', error);
+
+    if (quotaConsumedFor) {
+      await refundChatQuota(quotaConsumedFor.userId, quotaConsumedFor.plan).catch((refundErr) =>
+        console.error('Failed to refund chat quota after a failed request:', refundErr)
+      );
+    }
 
     if (error instanceof Anthropic.APIError) {
       const message =
