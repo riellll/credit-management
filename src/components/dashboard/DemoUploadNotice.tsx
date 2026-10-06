@@ -25,7 +25,7 @@ export default function DemoUploadNotice() {
         Use a sample statement, not a real one
       </p>
       <p style={{ fontSize: "12px", color: "var(--text-secondary)", marginTop: "2px" }}>
-        This demo sandbox is deleted automatically, along with anything you upload. Please
+        This demo account is deleted automatically, along with anything you upload. Please
         don&rsquo;t upload a statement with real account details.
       </p>
     </div>

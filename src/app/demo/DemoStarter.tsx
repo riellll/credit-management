@@ -44,7 +44,7 @@ export default function DemoStarter() {
               The demo is at capacity
             </p>
             <p style={{ fontSize: "13px", color: "var(--text-secondary)", maxWidth: "28rem" }}>
-              Too many sandboxes are running right now. Try again in a few minutes, or sign in
+              Too many demo accounts are in use right now. Try again in a few minutes, or sign in
               with Google for your own account.
             </p>
             <a
@@ -59,7 +59,7 @@ export default function DemoStarter() {
           <>
             <div className="w-8 h-8 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
             <p style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
-              Setting up your sandbox and loading sample data…
+              Logging you in to a demo account…
             </p>
           </>
         )}

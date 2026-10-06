@@ -331,7 +331,7 @@ export default function LeftSidebar({ session }: Props) {
           <p style={{ fontSize: "11px", color: "var(--text-tertiary)" }} className="truncate">
             {/* The generated temp-…@demo.invalid address is machinery, not
                 identity — it tells a demo visitor nothing and looks like a bug. */}
-            {isDemo ? "Temporary sandbox" : session?.user?.email}
+            {isDemo ? "Demo account" : session?.user?.email}
           </p>
         </div>
 

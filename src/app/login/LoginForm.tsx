@@ -95,11 +95,11 @@ export default function LoginForm({ demoAvailable }: Props) {
               className="w-full"
               size="lg"
             >
-              {startingDemo ? "Setting up your sandbox…" : "Try the live demo"}
+              {startingDemo ? "Logging you in to a demo account…" : "Try the live demo"}
             </Button>
 
             <p className="text-xs text-gray-500 text-center mt-3">
-              No sign-up. You get a private sandbox with sample data, and it is deleted
+              No sign-up. You get a private demo account with sample data, and it is deleted
               automatically.
             </p>
 

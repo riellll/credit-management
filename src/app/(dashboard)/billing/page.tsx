@@ -171,8 +171,8 @@ function BillingContent() {
               {isDemo && billing.expiresAt && (
                 <p className="mt-4" style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
                   {new Date(billing.expiresAt) <= new Date()
-                    ? "This sandbox has expired. It and everything in it are being deleted shortly."
-                    : `Pro features are on for this demo. The sandbox and everything in it are deleted after ${new Date(
+                    ? "This demo account has expired. It and everything in it are being deleted shortly."
+                    : `Pro features are on for this demo. The demo account and everything in it are deleted after ${new Date(
                         billing.expiresAt
                       ).toLocaleString()}.`}
                 </p>
@@ -242,7 +242,7 @@ function BillingContent() {
               {isDemo && (
                 <p className="mt-3" style={{ fontSize: "12px", color: "var(--text-secondary)" }}>
                   This is what the real upgrade looks like. Nobody can be charged from a demo
-                  sandbox — sign in with Google to use a real account.
+                  account — sign in with Google to use a real account.
                 </p>
               )}
 

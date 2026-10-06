@@ -36,7 +36,7 @@ export default function DemoBanner() {
       </span>
 
       <span style={{ fontSize: "13px", color: "var(--text-primary)" }}>
-        You&rsquo;re in a private sandbox with sample data.{" "}
+        You&rsquo;re logged in to a demo account with sample data.{" "}
         {/* Past expiry the sandbox is awaiting the cleanup sweep, so a
             countdown would read "0 hours" — say what is actually true. */}
         {hours === null ? null : hours === 0 ? (

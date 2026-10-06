@@ -81,7 +81,7 @@ for (const path of ["/", "/transactions", "/analytics", "/reports", "/billing"])
 await page.goto(`${BASE}/billing`, { waitUntil: "domcontentloaded" });
 // The banner renders off the billing query, so wait for it rather than
 // sampling the instant the document loads.
-const banner = page.getByText(/private sandbox with sample data/i);
+const banner = page.getByText(/logged in to a demo account with sample data/i);
 check("demo banner is visible", await banner.waitFor({ state: "visible", timeout: 15_000 }).then(() => true).catch(() => false));
 check(
   "extend button is disabled",
