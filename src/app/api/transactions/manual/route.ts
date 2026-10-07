@@ -35,8 +35,8 @@ export async function POST(request: NextRequest) {
       if (!description) {
         return NextResponse.json({ error: `Row ${i + 1}: description is required` }, { status: 400 });
       }
-      if (!Number.isFinite(amount)) {
-        return NextResponse.json({ error: `Row ${i + 1}: invalid amount` }, { status: 400 });
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return NextResponse.json({ error: `Row ${i + 1}: amount must be greater than 0` }, { status: 400 });
       }
       if (!VALID_TYPES.includes(type)) {
         return NextResponse.json({ error: `Row ${i + 1}: invalid type` }, { status: 400 });

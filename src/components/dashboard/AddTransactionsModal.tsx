@@ -80,7 +80,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
   }
 
   const validRows = rows.filter(
-    (r) => r.date && r.description.trim() && r.amount.trim() && Number.isFinite(Number(r.amount))
+    (r) => r.date && r.description.trim() && r.amount.trim() && Number.isFinite(Number(r.amount)) && Number(r.amount) > 0
   );
   const canSave = validRows.length === rows.length && rows.length > 0 && state !== "saving";
 
