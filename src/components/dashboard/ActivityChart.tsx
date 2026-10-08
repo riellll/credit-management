@@ -22,6 +22,13 @@ interface Props {
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/** Parses a "YYYY-MM-DD" transaction date as a local calendar date, not UTC midnight. */
+function parseLocalDate(dateStr: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
 function buildWeekData(savedTransactions: SavedTransaction[]) {
   const allTxs = savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type })));
   // Every row is spending, so the two series split by *source* rather than by
@@ -30,11 +37,21 @@ function buildWeekData(savedTransactions: SavedTransaction[]) {
   const card = new Array(7).fill(0);
   const own = new Array(7).fill(0);
 
+  // Bounded to the current Mon-Sun week to match the axis labels below.
+  // Without this, every transaction ever imported was bucketed by weekday
+  // with no date-range filter — a user with months of statements saw each
+  // bar sum every occurrence of that weekday across their whole history,
+  // not one week's spend.
+  const now = new Date();
+  const todayDow = (now.getDay() + 6) % 7; // 0=Mon
+  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - todayDow);
+  const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 7);
+
   for (const tx of allTxs) {
     if (!tx.date) continue;
-    // Try to parse day of week
-    const d = new Date(tx.date);
-    if (isNaN(d.getTime())) continue;
+    const d = parseLocalDate(tx.date);
+    if (!d) continue;
+    if (d < weekStart || d >= weekEnd) continue;
     const dow = (d.getDay() + 6) % 7; // 0=Mon
     if (tx.type === "credit_card") card[dow] += spendOf(tx.amount);
     else own[dow] += spendOf(tx.amount);

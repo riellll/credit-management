@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
+import { neutralizeCsvFormula } from "@/lib/utils";
 
 interface Props {
   session: { user?: { id?: string; name?: string; email?: string } };
@@ -70,7 +71,7 @@ export default function DashboardHeader({ session }: Props) {
     const rows = allTxs.map((t) =>
       header.map((h) => {
         const v = (t as Record<string, unknown>)[h];
-        return typeof v === "string" ? `"${v.replace(/"/g, '""')}"` : (v ?? "");
+        return typeof v === "string" ? `"${neutralizeCsvFormula(v).replace(/"/g, '""')}"` : (v ?? "");
       }).join(",")
     );
     const csv = [header.join(","), ...rows].join("\n");

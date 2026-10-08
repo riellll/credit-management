@@ -30,6 +30,18 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
     s.data.map((t) => ({ ...t, type: t.type ?? s.type, source: s.transaction_name, sourceId: s.id }))
   );
 
+  // "Most Recent" means by the transaction's own date, not upload order — rows
+  // otherwise kept whatever order they were inserted in (oldest-first within a
+  // statement), so a years-old charge from a just-uploaded statement could
+  // outrank a transaction from yesterday. Dates are plain YYYY-MM-DD strings,
+  // so lexical comparison sorts them correctly; rows with no date sort last.
+  const sortedTxs = [...allTxs].sort((a, b) => {
+    if (!a.date && !b.date) return 0;
+    if (!a.date) return 1;
+    if (!b.date) return -1;
+    return b.date.localeCompare(a.date);
+  });
+
   // Every row is spending; the only thing worth badging is where it came from.
   const SOURCE_COLOR: Record<StatementType, string> = {
     credit_card: "#36B76B",
@@ -102,7 +114,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
               </tr>
             </thead>
             <tbody>
-              {allTxs.slice(0, 50).map((tx, i) => {
+              {sortedTxs.slice(0, 50).map((tx, i) => {
                 const { label: typeLabel, color: typeColor } = getSourceBadge(tx);
                 return (
                   <tr

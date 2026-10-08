@@ -6,6 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
 import { totalSpend, spendByType, spendOf } from "@/lib/transactions";
+import { neutralizeCsvFormula } from "@/lib/utils";
 
 export default function ReportsPage() {
   const router = useRouter();
@@ -40,7 +41,7 @@ export default function ReportsPage() {
     const rows = stmt.data.map((t) =>
       header.map((h) => {
         const v = (t as Record<string, unknown>)[h];
-        return typeof v === "string" ? `"${v.replace(/"/g, '""')}"` : (v ?? "");
+        return typeof v === "string" ? `"${neutralizeCsvFormula(v).replace(/"/g, '""')}"` : (v ?? "");
       }).join(",")
     );
     const csv = [header.join(","), ...rows].join("\n");
@@ -82,10 +83,10 @@ export default function ReportsPage() {
     const rows = savedTransactions.flatMap((s) =>
       s.data.map((t) =>
         [
-          `"${s.transaction_name.replace(/"/g, '""')}"`,
+          `"${neutralizeCsvFormula(s.transaction_name).replace(/"/g, '""')}"`,
           t.date ?? "",
           t.post ?? "",
-          `"${t.title.replace(/"/g, '""')}"`,
+          `"${neutralizeCsvFormula(t.title).replace(/"/g, '""')}"`,
           t.amount ?? "",
         ].join(",")
       )

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
+import { todayLocalISO } from "@/lib/utils";
 
 type TxType = "wallet" | "cash";
 
@@ -23,7 +24,7 @@ interface Props {
 
 function emptyRow(): Row {
   return {
-    date: new Date().toISOString().split("T")[0],
+    date: todayLocalISO(),
     description: "",
     amount: "",
     type: "wallet",

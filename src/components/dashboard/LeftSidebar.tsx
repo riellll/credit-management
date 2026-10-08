@@ -9,6 +9,7 @@ import { useBilling } from "@/hooks/useBilling";
 import { useTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import UploadPDFModal from "./UploadPDFModal";
 import AddTransactionsModal from "./AddTransactionsModal";
+import { neutralizeCsvFormula } from "@/lib/utils";
 
 type NavItem = {
   id: string;
@@ -135,10 +136,10 @@ function exportTransactionsCSV(transactions: SavedTransaction[]) {
   for (const tx of transactions) {
     for (const item of tx.data) {
       rows.push([
-        tx.transaction_name ?? "",
+        neutralizeCsvFormula(tx.transaction_name ?? ""),
         item.date ?? "",
         item.post ?? "",
-        `"${(item.title ?? "").replace(/"/g, '""')}"`,
+        `"${neutralizeCsvFormula(item.title ?? "").replace(/"/g, '""')}"`,
         item.amount != null ? String(item.amount) : "",
       ]);
     }
