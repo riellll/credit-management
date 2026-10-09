@@ -84,15 +84,9 @@ function buildDerivedData(allTxs: Tx[]) {
     if (tx.type === "credit_card") card[m] += spendOf(tx.amount);
     else own[m] += spendOf(tx.amount);
   }
-  const hasData = card.some((v) => v > 0) || own.some((v) => v > 0);
-  const monthlyData = hasData
-    ? { card, own }
-    : {
-        card: [2100, 1900, 2300, 2000, 2500, 2100, 2400, 2300, 2000, 2200, 2600, 2800],
-        own:  [1100, 1250, 980, 1400, 1150, 1320, 1050, 1480, 1230, 1100, 1390, 1210],
-      };
+  const hasMonthlyData = card.some((v) => v > 0) || own.some((v) => v > 0);
 
-  return { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData };
+  return { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData: { card, own }, hasMonthlyData };
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -233,7 +227,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
     });
   }, [everyTx, view, month]);
 
-  const { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData } = useMemo(
+  const { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData, hasMonthlyData } = useMemo(
     () => buildDerivedData(filteredTxs),
     [filteredTxs]
   );
@@ -400,6 +394,11 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           </div>
         </div>
 
+        {!hasMonthlyData ? (
+          <p style={{ fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", padding: "24px 0" }}>
+            No spend data for the selected filters yet.
+          </p>
+        ) : (
         <div className="flex gap-3">
           {/* Y-axis */}
           <div className="flex flex-col justify-between pb-6" style={{ height: `${chartH + 24}px` }}>
@@ -448,6 +447,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Spending by category */}
