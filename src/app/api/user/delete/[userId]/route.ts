@@ -3,6 +3,7 @@ import connectDB from '@/lib/mongodb';
 import BetterAuthUser from '@/models/BetterAuthUser';
 import BetterAuthSession from '@/models/BetterAuthSession';
 import BetterAuthAccount from '@/models/BetterAuthAccount';
+import Payment from '@/models/Payment';
 import { requireAdmin } from '@/lib/authz';
 import { authUserIdFilter } from '@/lib/auth-user-ref';
 
@@ -37,6 +38,12 @@ export async function DELETE(
     const sessionResult = await BetterAuthSession.collection.deleteMany({ userId: authUserIdFilter(userId) });
     const accountResult = await BetterAuthAccount.collection.deleteMany({ userId: authUserIdFilter(userId) });
 
+    // Payment keys off the plain string user_id (not an ObjectId), same as
+    // Transaction/ChatUsage. Without this, an admin-deleted user's checkout
+    // and billing history stayed in the database forever, orphaned under a
+    // user_id nothing else references.
+    const paymentResult = await Payment.deleteMany({ user_id: userId });
+
     return NextResponse.json({
       success: true,
       message: 'User deleted successfully',
@@ -45,6 +52,7 @@ export async function DELETE(
         user: userResult ? 1 : 0,
         sessions: sessionResult.deletedCount,
         accounts: accountResult.deletedCount,
+        payments: paymentResult.deletedCount,
       },
     });
   } catch (error) {
