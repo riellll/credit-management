@@ -6,9 +6,10 @@ import { useState } from "react";
 import { useTheme } from "next-themes";
 import { signOut } from "@/lib/auth-client";
 import { useBilling } from "@/hooks/useBilling";
-import { useTransactions, type SavedTransaction } from "@/hooks/useTransactions";
+import { useTransactions } from "@/hooks/useTransactions";
 import UploadPDFModal from "./UploadPDFModal";
 import AddTransactionsModal from "./AddTransactionsModal";
+import { downloadExport } from "@/lib/csv-import";
 
 type NavItem = {
   id: string;
@@ -86,7 +87,7 @@ type ToolItem = {
 const toolsNav: ToolItem[] = [
   {
     id: "upload",
-    label: "Upload PDF",
+    label: "Upload PDF / CSV",
     icon: (
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -126,32 +127,6 @@ const RECENT_LIMIT = 3;
 
 interface Props {
   session: { user?: { name?: string; email?: string } };
-}
-
-function exportTransactionsCSV(transactions: SavedTransaction[]) {
-  if (transactions.length === 0) return;
-
-  const rows: string[][] = [["Statement", "Date", "Post Date", "Title", "Amount"]];
-  for (const tx of transactions) {
-    for (const item of tx.data) {
-      rows.push([
-        tx.transaction_name ?? "",
-        item.date ?? "",
-        item.post ?? "",
-        `"${(item.title ?? "").replace(/"/g, '""')}"`,
-        item.amount != null ? String(item.amount) : "",
-      ]);
-    }
-  }
-
-  const csv = rows.map((r) => r.join(",")).join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `spendwise_export_${new Date().toISOString().split("T")[0]}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
 }
 
 export default function LeftSidebar({ session }: Props) {
@@ -272,7 +247,7 @@ export default function LeftSidebar({ session }: Props) {
               onClick={() => {
                 if (item.id === "upload") setShowUpload(true);
                 else if (item.id === "add-manual") setShowAddManual(true);
-                else exportTransactionsCSV(transactions);
+                else downloadExport(transactions);
               }}
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
               style={{ fontSize: "13px", fontWeight: 400, color: "var(--text-secondary)", backgroundColor: "transparent" }}

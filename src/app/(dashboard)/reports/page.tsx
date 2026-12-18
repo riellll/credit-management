@@ -6,6 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
 import { totalSpend, spendByType, spendOf } from "@/lib/transactions";
+import { buildExportCsv, downloadCsv } from "@/lib/csv-import";
 
 export default function ReportsPage() {
   const router = useRouter();
@@ -35,23 +36,11 @@ export default function ReportsPage() {
   const fmt = (n: number) =>
     n >= 1_000_000 ? `₱${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `₱${(n / 1_000).toFixed(1)}K` : `₱${n.toFixed(2)}`;
 
-  const handleExportStatement = (stmt: SavedTransaction) => {
-    const header = ["date", "post", "title", "amount"];
-    const rows = stmt.data.map((t) =>
-      header.map((h) => {
-        const v = (t as Record<string, unknown>)[h];
-        return typeof v === "string" ? `"${v.replace(/"/g, '""')}"` : (v ?? "");
-      }).join(",")
-    );
-    const csv = [header.join(","), ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${stmt.transaction_name.replace(/\s+/g, "_")}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  // Same format as every other Export button and the importer: each row keeps
+  // its Spent From (so a re-import matches its duplicates) and formula-like
+  // descriptions are neutralised.
+  const handleExportStatement = (stmt: SavedTransaction) =>
+    downloadCsv(`${stmt.transaction_name.replace(/\s+/g, "_")}.csv`, buildExportCsv([stmt]));
 
   const deleteMutation = useMutation({
     mutationFn: async (statementId: string) => {
@@ -77,28 +66,7 @@ export default function ReportsPage() {
     deleteMutation.mutate(deleteTarget.id);
   };
 
-  const handleExportAll = () => {
-    const header = ["statement", "date", "post", "title", "amount"];
-    const rows = savedTransactions.flatMap((s) =>
-      s.data.map((t) =>
-        [
-          `"${s.transaction_name.replace(/"/g, '""')}"`,
-          t.date ?? "",
-          t.post ?? "",
-          `"${t.title.replace(/"/g, '""')}"`,
-          t.amount ?? "",
-        ].join(",")
-      )
-    );
-    const csv = [header.join(","), ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "all_statements.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const handleExportAll = () => downloadCsv("all_statements.csv", buildExportCsv(savedTransactions));
 
   return (
     <>
