@@ -92,7 +92,7 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `verify-demo-mode.mjs` | Walks the whole demo sandbox flow — 18 checks, no session needed |
 | `expire-demo-sandboxes.mjs` | Back-dates every sandbox so the cleanup cron has something to sweep |
 | `verify-upload-flow.mjs` | Regression suite for PDF imports — 28 checks against five real statements |
-| `verify-csv-import.mjs` | Regression suite for CSV import and export — 40 checks, runs in a demo account, no session needed |
+| `verify-csv-import.mjs` | Regression suite for CSV import and export — 44 checks, runs in a demo account, no session needed |
 | `migrate-to-spending-model.mjs` | One-off: `debit`→`wallet`, positive amounts, backfills `fingerprint` |
 | `rebuild-fingerprints.mjs` | Recomputes every fingerprint — run after changing `buildFingerprint()` |
 | `cleanup-auth.ts` | Wipes the auth collections so the Google onboarding flow can be retried |

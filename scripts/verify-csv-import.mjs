@@ -278,6 +278,37 @@ try {
   await modal.locator('input[type="file"]').setInputFiles(F.notes);
   check("non-PDF/CSV file is refused", (await modal.getByText("Choose a PDF statement or a CSV file.").count()) === 1);
 
+  // ── 9. /reports exports use the same format ───────────────────────────────
+  // They once built their own CSVs: no Spent From column, so a re-import filed
+  // every card and cash row under the dropdown's source and saved it twice.
+  await page.goto(`${BASE}/reports`, { waitUntil: "domcontentloaded" });
+  const [allDl] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /^export all$/i }).click(),
+  ]);
+  const allPath = path.join(DIR, "reports-all.csv");
+  await allDl.saveAs(allPath);
+  const allText = stripBom(fs.readFileSync(allPath, "utf8"));
+  const allLines = allText.trim().split(/\r?\n/);
+  const nowSaved = (await statements()).reduce((n, s) => n + s.data.length, 0);
+  check("reports Export All uses the import format", allLines[0] === exportLines[0], allLines[0]);
+  check("reports Export All has every row", allLines.length - 1 === nowSaved, `${allLines.length - 1} vs ${nowSaved}`);
+  check("reports Export All guards formula-like text", allText.includes("'=1+1 Taxi"));
+
+  const first = (await statements())[0];
+  const [oneDl] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: /^export csv$/i }).first().click(),
+  ]);
+  const onePath = path.join(DIR, "reports-one.csv");
+  await oneDl.saveAs(onePath);
+  const oneLines = stripBom(fs.readFileSync(onePath, "utf8")).trim().split(/\r?\n/);
+  check(
+    "reports per-statement export uses the import format",
+    oneLines[0] === exportLines[0] && oneLines.length - 1 === first.data.length,
+    `${oneDl.suggestedFilename()}: ${oneLines.length - 1} rows vs ${first.data.length}`
+  );
+
   check("no uncaught page errors", pageErrors.length === 0, pageErrors.join(" | "));
 } catch (err) {
   check("run completed", false, String(err).split("\n")[0]);

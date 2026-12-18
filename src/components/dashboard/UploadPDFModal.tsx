@@ -164,7 +164,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
     }
     if (f) {
       setStatementName(
-        k === "csv" ? f.name.replace(/\.csv$/i, "") : `Statement_${new Date().toISOString().split("T")[0]}`
+        k === "csv" ? f.name.replace(/\.csv$/i, "") : `Statement_${localToday()}`
       );
     }
   }
