@@ -57,6 +57,7 @@ jobs:
       - uses: anthropics/claude-code-action@v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          show_full_output: true # TEMP: surface the API error; remove before merge
           # Runs .claude/skills/review/SKILL.md from this checkout, so the
           # checklist CI applies is the same one a human follows and is
           # versioned alongside the code it describes.
