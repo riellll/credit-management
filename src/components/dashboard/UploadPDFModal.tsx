@@ -1,11 +1,25 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import DemoUploadNotice from "@/components/dashboard/DemoUploadNotice";
+import UploadGuide from "@/components/dashboard/UploadGuide";
 import { STATEMENT_TYPES, statementTypeLabel, type StatementType } from "@/lib/transactions";
+import {
+  analyzeCsv,
+  detectFormats,
+  hasRequiredColumns,
+  parseAmountCell,
+  readCsvRows,
+  type ColumnRole,
+  type CsvAnalysis,
+  type CsvSettings,
+  type DraftRow,
+} from "@/lib/csv-import";
+import { MAX_IMPORT_ROWS, rowProblems, type RowProblem } from "@/lib/import-rows";
 
 type ParsedTx = {
   date?: string | null;
@@ -28,6 +42,77 @@ const SKIP_REASON: Record<SkippedRow["reason"], string> = {
 };
 
 type UploadState = "idle" | "uploading" | "parsed" | "saving" | "saved" | "error";
+type FileKind = "pdf" | "csv";
+
+/** A review-table row. `id` keeps React keys stable when rows are deleted. */
+type ReviewRow = DraftRow & { id: number };
+
+// A CSV is read in the browser; past this it is not a statement anyone edits by hand.
+const MAX_CSV_BYTES = 5 * 1024 * 1024;
+
+const ROLES: { role: ColumnRole; label: string }[] = [
+  { role: "date", label: "Date" },
+  { role: "description", label: "Description" },
+  { role: "amount", label: "Amount spent" },
+  { role: "moneyIn", label: "Money in (optional)" },
+  { role: "source", label: "Spent from (optional)" },
+];
+
+function fileKind(f: File): FileKind | null {
+  const name = f.name.toLowerCase();
+  if (f.type === "application/pdf" || name.endsWith(".pdf")) return "pdf";
+  if (f.type === "text/csv" || name.endsWith(".csv")) return "csv";
+  return null;
+}
+
+/** Today in the user's timezone — toISOString() would give UTC's date. */
+function localToday(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function pdfToDraft(tx: ParsedTx): DraftRow {
+  return {
+    date: tx.date ?? "",
+    title: tx.title,
+    amount: tx.amount != null ? Math.abs(tx.amount).toFixed(2) : "",
+    ...(tx.date ? {} : { note: "No date found on the statement for this row" }),
+  };
+}
+
+function problemsFor(row: DraftRow): RowProblem[] {
+  return rowProblems({ date: row.date, title: row.title, amount: parseAmountCell(row.amount) ?? NaN });
+}
+
+const cellStyle = (invalid: boolean): React.CSSProperties => ({
+  width: "100%",
+  padding: "5px 8px",
+  fontSize: "12.5px",
+  border: `1px solid ${invalid ? "#EF4444" : "var(--border-base)"}`,
+  borderRadius: "6px",
+  outline: "none",
+  color: "var(--text-primary)",
+  backgroundColor: "var(--surface)",
+});
+
+const fieldStyle: React.CSSProperties = {
+  width: "100%",
+  padding: "8px 12px",
+  fontSize: "13px",
+  border: "1px solid var(--border-base)",
+  borderRadius: "8px",
+  outline: "none",
+  color: "var(--text-primary)",
+  backgroundColor: "var(--surface)",
+};
+
+const labelStyle: React.CSSProperties = {
+  fontSize: "12px",
+  fontWeight: 500,
+  color: "var(--text-medium)",
+  display: "block",
+  marginBottom: "6px",
+};
 
 interface Props {
   onClose: () => void;
@@ -39,50 +124,96 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
+  const nextId = useRef(0);
   const [file, setFile] = useState<File | null>(null);
+  const [kind, setKind] = useState<FileKind | null>(null);
   const [state, setState] = useState<UploadState>("idle");
-  const [transactions, setTransactions] = useState<ParsedTx[]>([]);
+  const [rows, setRows] = useState<ReviewRow[]>([]);
   const [errorMsg, setErrorMsg] = useState("");
   const [statementName, setStatementName] = useState("");
   const [statementType, setStatementType] = useState<StatementType>("wallet");
   const [skipped, setSkipped] = useState<SkippedRow[]>([]);
   const [savedNote, setSavedNote] = useState("");
+  const [csv, setCsv] = useState<CsvAnalysis | null>(null);
+  const [editingColumns, setEditingColumns] = useState(false);
 
-  /**
-   * Rename a parsed row before saving.
-   *
-   * Maya wallet statements label every bill `Paid bill — Pay with PayMaya
-   * Wallet Bills Pay`, whatever the biller was, so without this the analytics
-   * page files all of them under "Other". Categories are derived from the
-   * title, so renaming one to "Meralco" is what puts it in Utilities.
-   */
-  function renameTransaction(index: number, title: string) {
-    setTransactions((prev) => prev.map((tx, i) => (i === index ? { ...tx, title } : tx)));
-  }
+  const withIds = (drafts: DraftRow[]): ReviewRow[] => drafts.map((r) => ({ ...r, id: nextId.current++ }));
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0] ?? null;
+    // Clear the picker so choosing the same file again — say, after fixing it
+    // in a spreadsheet — still fires a change. `f` is already held.
+    e.target.value = "";
+    const k = f ? fileKind(f) : null;
     setFile(f);
-    setState("idle");
-    setTransactions([]);
+    setKind(k);
+    setRows([]);
     setSkipped([]);
+    setCsv(null);
     setSavedNote("");
-    if (f) setStatementName(`Statement_${new Date().toISOString().split("T")[0]}`);
+    setErrorMsg("");
+    setState("idle");
+    // The source belongs to a file. Carried over, the previous file's choice
+    // files this one under the wrong account — and since the source is part of
+    // the fingerprint, a re-import then slips past the duplicate check.
+    setStatementType("wallet");
+    if (f && !k) {
+      setErrorMsg("Choose a PDF statement or a CSV file.");
+      setState("error");
+      return;
+    }
+    if (f) {
+      setStatementName(
+        k === "csv" ? f.name.replace(/\.csv$/i, "") : `Statement_${new Date().toISOString().split("T")[0]}`
+      );
+    }
+  }
+
+  /** Re-read the CSV with new settings. Replaces the rows, so edits are lost. */
+  function applyCsv(analysis: CsvAnalysis) {
+    const result = readCsvRows(analysis.data, analysis.settings);
+    setCsv(analysis);
+    setRows(withIds(result.rows));
+    setSkipped(result.skipped);
+  }
+
+  function changeColumn(role: ColumnRole, value: string) {
+    if (!csv) return;
+    const columns = { ...csv.settings.columns, [role]: value === "" ? null : Number(value) };
+    applyCsv({ ...csv, ...detectFormats(csv.data, columns) });
+  }
+
+  function changeSetting(patch: Partial<CsvSettings>) {
+    if (!csv) return;
+    applyCsv({ ...csv, settings: { ...csv.settings, ...patch } });
   }
 
   async function handleParse() {
-    if (!file) return;
+    if (!file || !kind) return;
     setState("uploading");
     setErrorMsg("");
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: form });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Parse failed");
-      setTransactions(json.transactions ?? []);
-      setStatementType(json.statementType ?? "wallet");
-      setSkipped(json.skipped ?? []);
+      if (kind === "csv") {
+        if (file.size > MAX_CSV_BYTES) throw new Error("This CSV is larger than 5 MB. Split it into smaller files.");
+        const analysis = analyzeCsv(await file.text());
+        if (analysis.data.length === 0) throw new Error("This CSV has no rows to import.");
+        if (analysis.data.length > MAX_IMPORT_ROWS) {
+          throw new Error(
+            `This CSV has ${analysis.data.length.toLocaleString()} rows. Import at most ${MAX_IMPORT_ROWS.toLocaleString()} at a time — split it into smaller files.`
+          );
+        }
+        applyCsv(analysis);
+        setEditingColumns(!hasRequiredColumns(analysis.settings.columns));
+      } else {
+        const form = new FormData();
+        form.append("file", file);
+        const res = await fetch("/api/upload", { method: "POST", body: form });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error ?? "Parse failed");
+        setRows(withIds(((json.transactions ?? []) as ParsedTx[]).map(pdfToDraft)));
+        setStatementType(json.statementType ?? "wallet");
+        setSkipped(json.skipped ?? []);
+      }
       setState("parsed");
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -90,26 +221,66 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
     }
   }
 
+  function updateRow(id: number, patch: Partial<DraftRow>) {
+    // Once edited by hand, the "couldn't read" hint no longer describes the row.
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch, note: undefined } : r)));
+  }
+
+  function removeRow(id: number) {
+    setRows((prev) => prev.filter((r) => r.id !== id));
+  }
+
+  function addRow() {
+    setRows((prev) => [...prev, ...withIds([{ date: localToday(), title: "", amount: "" }])]);
+  }
+
+  const invalidCount = rows.filter((r) => problemsFor(r).length > 0).length;
+
   async function handleSave() {
     if (!sessionData?.user?.id) return;
-    if (!transactions.length) return;
+    if (!rows.length || invalidCount > 0) return;
 
     setState("saving");
     setErrorMsg("");
+
+    // A statement has one source, so a CSV whose rows name different sources
+    // (an exported file, typically) is saved as one statement per source.
+    // Keeping each row's own source is what lets a re-imported export match
+    // its fingerprints and come back as duplicates instead of double-counting.
+    const groups = new Map<StatementType, ReviewRow[]>();
+    for (const r of rows) {
+      const source = r.source ?? statementType;
+      groups.set(source, [...(groups.get(source) ?? []), r]);
+    }
+
+    let inserted = 0;
+    let duplicates = 0;
     try {
-      const res = await fetch("/api/transactions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          transactions,
-          transaction_name: statementName || undefined,
-          statement_type: statementType,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Save failed");
-      const duplicates = json.transaction?.duplicates ?? 0;
-      const parts = [`${json.transaction?.inserted ?? transactions.length} saved`];
+      for (const [source, group] of groups) {
+        const res = await fetch("/api/transactions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            transactions: group.map((r) => ({
+              date: r.date,
+              title: r.title.trim(),
+              amount: Math.abs(parseAmountCell(r.amount) ?? 0),
+            })),
+            transaction_name:
+              groups.size > 1
+                ? `${statementName || "Import"} — ${statementTypeLabel(source)}`
+                : statementName || undefined,
+            statement_type: source,
+          }),
+        });
+        const json = await res.json();
+        // Groups already sent are saved; retrying is safe because they come
+        // back as duplicates.
+        if (!res.ok) throw new Error(json.error ?? "Save failed");
+        inserted += json.transaction?.inserted ?? group.length;
+        duplicates += json.transaction?.duplicates ?? 0;
+      }
+      const parts = [`${inserted} saved`];
       if (duplicates > 0) parts.push(`${duplicates} already imported`);
       setSavedNote(parts.join(" · "));
       setState("saved");
@@ -117,15 +288,36 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
       router.refresh(); // keep the analytics server component in sync
       onSaved?.();
     } catch (err) {
-      setErrorMsg((err as Error).message);
-      setState("error");
+      // Stay in review so the rows can be fixed and saved again.
+      const saved = inserted > 0 ? ` (${inserted} row${inserted === 1 ? "" : "s"} were saved before this.)` : "";
+      setErrorMsg((err as Error).message + saved);
+      setState("parsed");
+      if (inserted > 0) await invalidateTransactions(queryClient, sessionData.user.id);
     }
   }
 
   const isLoading = state === "uploading" || state === "saving";
+  const inReview = state === "parsed" || state === "saving" || state === "saved";
+  const locked = state === "saving" || state === "saved";
+  const needsColumns = kind === "csv" && csv !== null && !hasRequiredColumns(csv.settings.columns);
+  // A file with its own Spent From column (an export, say) gets a per-row picker.
+  const perRowSource = kind === "csv" && csv?.settings.columns.source != null;
+  const gridColumns = perRowSource ? "128px 1fr 118px 92px 24px" : "136px 1fr 100px 24px";
+  // A text-less or unrecognised file reads "successfully" into nothing.
+  const foundNothing = state === "parsed" && !needsColumns && rows.length === 0 && skipped.length === 0;
+  // Show the guide while choosing a file and whenever a file didn't work out;
+  // once rows are listed it only pushes them below the fold.
+  const showGuide = (state === "idle" && rows.length === 0) || state === "error" || foundNothing;
 
+  const columnSample = (col: number) => {
+    const value = csv?.data.find((r) => (r[col] ?? "").trim())?.[col]?.trim() ?? "";
+    return value.length > 24 ? `${value.slice(0, 24)}…` : value;
+  };
 
-  return (
+  // Portalled to <body>: an ancestor with a transform (DashboardHeader's
+  // fade-in animation) turns `position: fixed` into position-within-that-box,
+  // which pinned the modal inside the header with the chart drawn over it.
+  return createPortal(
     /* Backdrop */
     <div
       className="fixed inset-0 z-50 flex items-center justify-center"
@@ -136,8 +328,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
       <div
         className="relative flex flex-col"
         style={{
-          width: "560px",
-          maxHeight: "80vh",
+          width: "min(640px, calc(100vw - 32px))",
+          maxHeight: "85vh",
           backgroundColor: "var(--surface)",
           borderRadius: "16px",
           boxShadow: "0 24px 64px rgba(0,0,0,0.18)",
@@ -162,11 +354,12 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             </div>
             <div>
               <p style={{ fontSize: "15px", fontWeight: 600, color: "var(--text-primary)" }}>Upload Bank Statement</p>
-              <p style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>PDF format — transactions will be parsed automatically</p>
+              <p style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>PDF or CSV — check and edit every row before saving</p>
             </div>
           </div>
           <button
             onClick={onClose}
+            aria-label="Close"
             style={{ color: "var(--text-tertiary)", background: "none", border: "none", cursor: "pointer", padding: "4px" }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -187,47 +380,61 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             onClick={() => fileRef.current?.click()}
             className="flex flex-col items-center justify-center cursor-pointer transition-all"
             style={{
-              border: `2px dashed ${file ? "#36B76B" : "var(--border-base)"}`,
+              border: `2px dashed ${file && kind ? "#36B76B" : "var(--border-base)"}`,
               borderRadius: "12px",
-              padding: "32px 16px",
-              backgroundColor: file ? "rgba(54,183,107,0.04)" : "var(--surface-subtle)",
+              padding: inReview ? "14px 16px" : "32px 16px",
+              backgroundColor: file && kind ? "rgba(54,183,107,0.04)" : "var(--surface-subtle)",
               marginBottom: "20px",
             }}
           >
-            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke={file ? "#36B76B" : "#9CA3AF"} strokeWidth="1.5" style={{ marginBottom: "10px" }}>
-              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-              <polyline points="14 2 14 8 20 8" />
-            </svg>
+            {!inReview && (
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke={file && kind ? "#36B76B" : "#9CA3AF"} strokeWidth="1.5" style={{ marginBottom: "10px" }}>
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+              </svg>
+            )}
             {file ? (
-              <p style={{ fontSize: "14px", fontWeight: 500, color: "#36B76B" }}>{file.name}</p>
+              <p style={{ fontSize: "14px", fontWeight: 500, color: kind ? "#36B76B" : "var(--text-medium)" }}>
+                {file.name}
+                {inReview && (
+                  <span style={{ fontSize: "12px", fontWeight: 400, color: "var(--text-tertiary)" }}> · choose another file</span>
+                )}
+              </p>
             ) : (
               <>
-                <p style={{ fontSize: "14px", fontWeight: 500, color: "var(--text-medium)" }}>Click to select a PDF</p>
-                <p style={{ fontSize: "12px", color: "var(--text-tertiary)", marginTop: "4px" }}>Bank statement in PDF format</p>
+                <p style={{ fontSize: "14px", fontWeight: 500, color: "var(--text-medium)" }}>Click to select a PDF or CSV</p>
+                <p style={{ fontSize: "12px", color: "var(--text-tertiary)", marginTop: "4px" }}>
+                  A bank statement PDF, or a CSV you made or exported
+                </p>
               </>
             )}
-            <input ref={fileRef} type="file" accept=".pdf" className="hidden" onChange={handleFileChange} />
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".pdf,.csv,application/pdf,text/csv"
+              className="hidden"
+              onChange={handleFileChange}
+            />
           </div>
 
-          {/* Statement name (shown after parse) */}
-          {state === "parsed" && (
+          {foundNothing && (
+            <p style={{ fontSize: "13px", color: "#EF4444", marginBottom: "12px" }}>
+              No transactions found in this file. Check it against the list below, or add rows by hand.
+            </p>
+          )}
+
+          {showGuide && <UploadGuide />}
+
+          {/* Statement name */}
+          {inReview && (
             <div style={{ marginBottom: "16px" }}>
-              <label style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)", display: "block", marginBottom: "6px" }}>
-                Statement Name
-              </label>
+              <label htmlFor="statement-name" style={labelStyle}>Statement Name</label>
               <input
+                id="statement-name"
                 value={statementName}
                 onChange={(e) => setStatementName(e.target.value)}
-                style={{
-                  width: "100%",
-                  padding: "8px 12px",
-                  fontSize: "13px",
-                  border: "1px solid var(--border-base)",
-                  borderRadius: "8px",
-                  outline: "none",
-                  color: "var(--text-primary)",
-                  backgroundColor: "var(--surface)",
-                }}
+                disabled={locked}
+                style={fieldStyle}
               />
             </div>
           )}
@@ -235,43 +442,146 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
           {/* Spending source. Detection is a guess — Maya issues both wallet
               and credit-card statements under near-identical headers — and a
               wrong guess files the spending under the wrong account with no
-              way to correct it after saving. */}
-          {state === "parsed" && (
+              way to correct it after saving. A CSV carries no source at all. */}
+          {inReview && (
             <div style={{ marginBottom: "16px" }}>
-              <label
-                htmlFor="statement-source"
-                style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)", display: "block", marginBottom: "6px" }}
-              >
-                Spent From
-              </label>
+              <label htmlFor="statement-source" style={labelStyle}>Spent From</label>
               <select
                 id="statement-source"
                 value={statementType}
                 onChange={(e) => setStatementType(e.target.value as StatementType)}
-                style={{
-                  width: "100%",
-                  padding: "8px 12px",
-                  fontSize: "13px",
-                  border: "1px solid var(--border-base)",
-                  borderRadius: "8px",
-                  outline: "none",
-                  color: "var(--text-primary)",
-                  backgroundColor: "var(--surface)",
-                }}
+                disabled={locked}
+                style={fieldStyle}
               >
                 {STATEMENT_TYPES.map((t) => (
                   <option key={t} value={t}>{statementTypeLabel(t)}</option>
                 ))}
               </select>
               <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "5px" }}>
-                Detected from the PDF — change it if this is wrong.
+                {perRowSource
+                  ? "Used for rows whose own Spent From is blank or not recognised."
+                  : kind === "csv"
+                    ? "Where this money came from — applies to every row in the file."
+                    : "Detected from the PDF — change it if this is wrong."}
               </p>
+            </div>
+          )}
+
+          {/* CSV column mapping. Collapsed to a summary when the headers were
+              recognised; open when the user has to say which column is which. */}
+          {inReview && kind === "csv" && csv && (
+            <div
+              style={{
+                marginBottom: "16px",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                border: `1px solid ${needsColumns ? "#F4A13A" : "var(--border-base)"}`,
+                backgroundColor: "var(--surface-subtle)",
+              }}
+            >
+              <div className="flex items-center justify-between" style={{ marginBottom: "6px" }}>
+                <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>Columns</p>
+                {!needsColumns && !locked && (
+                  <button
+                    onClick={() => setEditingColumns((v) => !v)}
+                    style={{ fontSize: "12px", fontWeight: 500, color: "#36B76B", background: "none", border: "none", cursor: "pointer" }}
+                  >
+                    {editingColumns ? "Done" : "Change"}
+                  </button>
+                )}
+              </div>
+
+              {needsColumns && (
+                <p style={{ fontSize: "12px", color: "var(--text-medium)", marginBottom: "8px" }}>
+                  We couldn&rsquo;t tell which columns are which. Pick the date, description and amount columns.
+                </p>
+              )}
+
+              {editingColumns || needsColumns ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2">
+                    {ROLES.map(({ role, label }) => (
+                      <div key={role}>
+                        <label htmlFor={`csv-col-${role}`} style={{ ...labelStyle, fontSize: "11px", marginBottom: "3px" }}>
+                          {label}
+                        </label>
+                        <select
+                          id={`csv-col-${role}`}
+                          value={csv.settings.columns[role] ?? ""}
+                          onChange={(e) => changeColumn(role, e.target.value)}
+                          style={{ ...fieldStyle, padding: "6px 8px", fontSize: "12px" }}
+                        >
+                          <option value="">{role === "moneyIn" ? "None" : "Choose a column…"}</option>
+                          {csv.headers.map((h, i) => {
+                            const sample = columnSample(i);
+                            return (
+                              <option key={i} value={i}>
+                                {h}{sample && sample !== h ? ` — e.g. ${sample}` : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                  <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "6px" }}>
+                    Changing a column re-reads the file and replaces any edits below.
+                  </p>
+                </>
+              ) : (
+                <p style={{ fontSize: "12px", color: "var(--text-medium)" }}>
+                  {ROLES.filter(({ role }) => csv.settings.columns[role] !== null)
+                    .map(({ role, label }) => `${label.replace(" (optional)", "")}: “${csv.headers[csv.settings.columns[role]!]}”`)
+                    .join(" · ")}
+                </p>
+              )}
+
+              {!needsColumns && csv.dateAmbiguous && (
+                <div className="flex flex-wrap items-center gap-2" style={{ marginTop: "8px" }}>
+                  <label htmlFor="csv-date-order" style={{ fontSize: "12px", color: "var(--text-medium)" }}>
+                    Dates like 04/02/2026 mean
+                  </label>
+                  <select
+                    id="csv-date-order"
+                    value={csv.settings.dateOrder}
+                    onChange={(e) => changeSetting({ dateOrder: e.target.value as CsvSettings["dateOrder"] })}
+                    disabled={locked}
+                    style={{ ...fieldStyle, width: "auto", padding: "4px 8px", fontSize: "12px" }}
+                  >
+                    <option value="mdy">April 2 (month first)</option>
+                    <option value="dmy">4 February (day first)</option>
+                  </select>
+                </div>
+              )}
+
+              {!needsColumns && csv.signMixed && (
+                <div style={{ marginTop: "8px" }}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="csv-sign" style={{ fontSize: "12px", color: "var(--text-medium)" }}>
+                      Spending is shown as
+                    </label>
+                    <select
+                      id="csv-sign"
+                      value={csv.settings.spendingSign}
+                      onChange={(e) => changeSetting({ spendingSign: e.target.value as CsvSettings["spendingSign"] })}
+                      disabled={locked}
+                      style={{ ...fieldStyle, width: "auto", padding: "4px 8px", fontSize: "12px" }}
+                    >
+                      <option value="negative">negative amounts (−245.00)</option>
+                      <option value="positive">positive amounts (245.00)</option>
+                    </select>
+                  </div>
+                  <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "4px" }}>
+                    This file has both. The other sign is treated as money received and left out.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
           {/* Rows that moved money but are not spending. Shown so a missing
               row never reads as a parser failure. */}
-          {state === "parsed" && skipped.length > 0 && (
+          {inReview && skipped.length > 0 && (
             <div
               style={{
                 marginBottom: "16px",
@@ -297,103 +607,169 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             </div>
           )}
 
-          {/* Parsed transactions preview */}
-          {transactions.length > 0 && (
+          {/* Editable review table */}
+          {inReview && !needsColumns && (
             <div>
-              <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)", marginBottom: "8px" }}>
-                {transactions.length} transaction{transactions.length !== 1 ? "s" : ""} found
+              <div className="flex items-center justify-between" style={{ marginBottom: "8px" }}>
+                <p style={{ fontSize: "12px", fontWeight: 600, color: "var(--text-secondary)" }}>
+                  {rows.length} transaction{rows.length !== 1 ? "s" : ""} found
+                  {invalidCount > 0 && (
+                    <span style={{ color: "#EF4444", fontWeight: 500 }}> · {invalidCount} need{invalidCount === 1 ? "s" : ""} fixing</span>
+                  )}
+                </p>
+                {!locked && (
+                  <button
+                    onClick={addRow}
+                    style={{ fontSize: "12px", fontWeight: 500, color: "#36B76B", background: "none", border: "none", cursor: "pointer" }}
+                  >
+                    + Add row
+                  </button>
+                )}
+              </div>
 
-              </p>
-              <div
-                style={{
-                  border: "1px solid var(--border-base)",
-                  borderRadius: "10px",
-                  overflow: "hidden",
-                  maxHeight: "240px",
-                  overflowY: "auto",
-                }}
-              >
-                {transactions.map((tx, i) => (
+              {rows.length > 0 && (
+                <div
+                  style={{
+                    border: "1px solid var(--border-base)",
+                    borderRadius: "10px",
+                    overflow: "hidden",
+                    maxHeight: "320px",
+                    overflowY: "auto",
+                  }}
+                >
                   <div
-                    key={i}
-                    className="flex items-center justify-between px-4 py-2.5"
+                    className="grid gap-2 px-3 py-2 sticky top-0"
                     style={{
-                      borderBottom: i < transactions.length - 1 ? "1px solid var(--border-base)" : "none",
-                      fontSize: "13px",
+                      gridTemplateColumns: gridColumns,
+                      fontSize: "11px",
+                      fontWeight: 600,
+                      color: "var(--text-tertiary)",
+                      backgroundColor: "var(--surface-subtle)",
+                      borderBottom: "1px solid var(--border-base)",
+                      zIndex: 1,
                     }}
                   >
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <input
-                        id={`tx-title-${i}`}
-                        value={tx.title}
-                        onChange={(e) => renameTransaction(i, e.target.value)}
-                        aria-label={`Description for transaction ${i + 1}`}
-                        style={{
-                          width: "100%",
-                          padding: "2px 6px",
-                          marginLeft: "-6px",
-                          fontSize: "13px",
-                          fontWeight: 500,
-                          color: "var(--text-primary)",
-                          backgroundColor: "transparent",
-                          border: "1px solid transparent",
-                          borderRadius: "6px",
-                          outline: "none",
-                        }}
-                        onFocus={(e) => {
-                          e.currentTarget.style.borderColor = "#36B76B";
-                          e.currentTarget.style.backgroundColor = "var(--surface)";
-                        }}
-                        onBlur={(e) => {
-                          e.currentTarget.style.borderColor = "transparent";
-                          e.currentTarget.style.backgroundColor = "transparent";
-                          if (!e.currentTarget.value.trim()) renameTransaction(i, "Untitled transaction");
-                        }}
-                      />
-                      <p style={{ color: "var(--text-tertiary)", fontSize: "11px" }}>{tx.date ?? "—"}</p>
-                    </div>
-                    <span
-                      style={{
-                        fontWeight: 600,
-                        // Every parsed row is spending, so there is no second
-                        // colour to switch to.
-                        color: "#F4A13A",
-                        marginLeft: "12px",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {tx.amount != null ? tx.amount.toLocaleString("en-PH", { style: "currency", currency: "PHP" }) : "—"}
-                    </span>
+                    <span>Date</span>
+                    <span>Description</span>
+                    {perRowSource && <span>Spent From</span>}
+                    <span style={{ textAlign: "right" }}>Amount (₱)</span>
+                    <span />
                   </div>
-                ))}
-              </div>
+
+                  {rows.map((row, i) => {
+                    const problems = problemsFor(row);
+                    return (
+                      <div
+                        key={row.id}
+                        style={{ borderBottom: i < rows.length - 1 ? "1px solid var(--border-base)" : "none" }}
+                      >
+                        <div className="grid gap-2 items-center px-3 py-1.5" style={{ gridTemplateColumns: gridColumns }}>
+                          <input
+                            id={`tx-date-${i}`}
+                            type="date"
+                            value={row.date}
+                            onChange={(e) => updateRow(row.id, { date: e.target.value })}
+                            disabled={locked}
+                            aria-label={`Date for transaction ${i + 1}`}
+                            aria-invalid={problems.includes("date")}
+                            style={cellStyle(problems.includes("date"))}
+                          />
+                          <input
+                            id={`tx-title-${i}`}
+                            value={row.title}
+                            onChange={(e) => updateRow(row.id, { title: e.target.value })}
+                            disabled={locked}
+                            placeholder="Description"
+                            aria-label={`Description for transaction ${i + 1}`}
+                            aria-invalid={problems.includes("title")}
+                            style={cellStyle(problems.includes("title"))}
+                          />
+                          {perRowSource && (
+                            <select
+                              id={`tx-source-${i}`}
+                              value={row.source ?? ""}
+                              onChange={(e) =>
+                                updateRow(row.id, { source: (e.target.value || null) as StatementType | null })
+                              }
+                              disabled={locked}
+                              aria-label={`Spent from for transaction ${i + 1}`}
+                              style={{ ...cellStyle(false), padding: "5px 4px" }}
+                            >
+                              <option value="">{statementTypeLabel(statementType)} (default)</option>
+                              {STATEMENT_TYPES.map((t) => (
+                                <option key={t} value={t}>{statementTypeLabel(t)}</option>
+                              ))}
+                            </select>
+                          )}
+                          <input
+                            id={`tx-amount-${i}`}
+                            value={row.amount}
+                            inputMode="decimal"
+                            onChange={(e) => updateRow(row.id, { amount: e.target.value })}
+                            onBlur={(e) => {
+                              const n = parseAmountCell(e.target.value);
+                              if (n !== null && n > 0 && n.toFixed(2) !== row.amount) updateRow(row.id, { amount: n.toFixed(2) });
+                            }}
+                            disabled={locked}
+                            placeholder="0.00"
+                            aria-label={`Amount for transaction ${i + 1}`}
+                            aria-invalid={problems.includes("amount")}
+                            style={{ ...cellStyle(problems.includes("amount")), textAlign: "right" }}
+                          />
+                          {!locked ? (
+                            <button
+                              onClick={() => removeRow(row.id)}
+                              aria-label={`Remove transaction ${i + 1}`}
+                              title="Remove row"
+                              className="flex items-center justify-center"
+                              style={{ color: "var(--text-tertiary)", background: "none", border: "none", cursor: "pointer", padding: "2px" }}
+                            >
+                              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                              </svg>
+                            </button>
+                          ) : <span />}
+                        </div>
+                        {row.note && (
+                          <p className="px-3 pb-1.5" style={{ fontSize: "11px", color: "#EF4444", marginTop: "-2px" }}>
+                            {row.note}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {invalidCount > 0 && (
+                <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "6px" }}>
+                  Each row needs a date, a description and an amount above zero. Fix the red cells or remove the row.
+                </p>
+              )}
             </div>
           )}
 
-          {/* Error */}
-          {state === "error" && (
-            <p style={{ fontSize: "13px", color: "#EF4444", marginTop: "8px" }}>{errorMsg}</p>
-          )}
-
-          {/* Saved */}
-          {state === "saved" && (
-            <div
-              className="flex items-center gap-2"
-              style={{ fontSize: "13px", color: "#36B76B", marginTop: "8px" }}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              {savedNote || "Statement saved successfully!"}
-            </div>
-          )}
         </div>
 
         {/* Footer */}
         <div
-          className="flex items-center justify-end gap-3 px-6 py-4 shrink-0"
+          className="flex items-center gap-3 px-6 py-4 shrink-0"
           style={{ borderTop: "1px solid var(--border-base)" }}
         >
+          {/* Status lives in the footer so it is never scrolled out of view
+              below a long review table. */}
+          <div className="flex-1 min-w-0" role="status">
+            {errorMsg && <p style={{ fontSize: "13px", color: "#EF4444" }}>{errorMsg}</p>}
+            {state === "saved" && (
+              <p className="flex items-center gap-2" style={{ fontSize: "13px", fontWeight: 500, color: "#36B76B" }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+                {savedNote || "Statement saved successfully!"}
+              </p>
+            )}
+          </div>
+
           <button
             onClick={onClose}
             style={{
@@ -410,19 +786,19 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             {state === "saved" ? "Close" : "Cancel"}
           </button>
 
-          {state !== "parsed" && state !== "saved" && (
+          {!inReview && (
             <button
               onClick={handleParse}
-              disabled={!file || isLoading}
+              disabled={!file || !kind || isLoading}
               style={{
                 padding: "8px 18px",
                 fontSize: "13px",
                 fontWeight: 500,
                 color: "#FFFFFF",
-                backgroundColor: !file || isLoading ? "#9CA3AF" : "#36B76B",
+                backgroundColor: !file || !kind || isLoading ? "#9CA3AF" : "#36B76B",
                 border: "none",
                 borderRadius: "8px",
-                cursor: !file || isLoading ? "not-allowed" : "pointer",
+                cursor: !file || !kind || isLoading ? "not-allowed" : "pointer",
                 display: "flex",
                 alignItems: "center",
                 gap: "6px",
@@ -433,37 +809,42 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ animation: "spin 1s linear infinite" }}>
                     <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
                   </svg>
-                  Parsing…
+                  {kind === "csv" ? "Reading…" : "Parsing…"}
                 </>
-              ) : "Parse PDF"}
+              ) : kind === "csv" ? "Read CSV" : kind === "pdf" ? "Parse PDF" : "Read file"}
             </button>
           )}
 
           {(state === "parsed" || state === "saving") && (
             <button
               onClick={handleSave}
-              disabled={isLoading || transactions.length === 0}
+              disabled={isLoading || rows.length === 0 || invalidCount > 0}
               style={{
                 padding: "8px 18px",
                 fontSize: "13px",
                 fontWeight: 500,
                 color: "#FFFFFF",
-                backgroundColor: isLoading || transactions.length === 0 ? "#9CA3AF" : "#36B76B",
+                backgroundColor: isLoading || rows.length === 0 || invalidCount > 0 ? "#9CA3AF" : "#36B76B",
                 border: "none",
                 borderRadius: "8px",
-                cursor: isLoading || transactions.length === 0 ? "not-allowed" : "pointer",
+                cursor: isLoading || rows.length === 0 || invalidCount > 0 ? "not-allowed" : "pointer",
                 display: "flex",
                 alignItems: "center",
                 gap: "6px",
               }}
             >
-              {state === "saving" ? "Saving…" : `Save ${transactions.length} transaction${transactions.length !== 1 ? "s" : ""}`}
+              {state === "saving"
+                ? "Saving…"
+                : invalidCount > 0
+                  ? `Fix ${invalidCount} row${invalidCount !== 1 ? "s" : ""} to save`
+                  : `Save ${rows.length} transaction${rows.length !== 1 ? "s" : ""}`}
             </button>
           )}
         </div>
       </div>
 
       <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-    </div>
+    </div>,
+    document.body
   );
 }

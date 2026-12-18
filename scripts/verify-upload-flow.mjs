@@ -132,13 +132,10 @@ async function parseFile(filePath) {
     ? Number((await skipPanel.first().innerText()).match(/\d+/)[0])
     : 0;
 
-  // Sum the amounts shown in the preview list, pairing each title input with
-  // the amount rendered beside it.
-  const total = await modal.locator('input[id^="tx-title-"]').evaluateAll((inputs) =>
+  // Sum the amounts in the review table's editable amount cells.
+  const total = await modal.locator('input[id^="tx-amount-"]').evaluateAll((inputs) =>
     inputs.reduce((sum, el) => {
-      const row = el.closest("div")?.parentElement;
-      const text = row?.querySelector("span")?.textContent ?? "";
-      const n = Number(text.replace(/[^\d.]/g, ""));
+      const n = Number(el.value.replace(/[^\d.]/g, ""));
       return sum + (Number.isFinite(n) ? n : 0);
     }, 0)
   );

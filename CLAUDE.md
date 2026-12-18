@@ -92,6 +92,7 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `verify-demo-mode.mjs` | Walks the whole demo sandbox flow — 18 checks, no session needed |
 | `expire-demo-sandboxes.mjs` | Back-dates every sandbox so the cleanup cron has something to sweep |
 | `verify-upload-flow.mjs` | Regression suite for PDF imports — 28 checks against five real statements |
+| `verify-csv-import.mjs` | Regression suite for CSV import and export — 40 checks, runs in a demo account, no session needed |
 | `migrate-to-spending-model.mjs` | One-off: `debit`→`wallet`, positive amounts, backfills `fingerprint` |
 | `rebuild-fingerprints.mjs` | Recomputes every fingerprint — run after changing `buildFingerprint()` |
 | `cleanup-auth.ts` | Wipes the auth collections so the Google onboarding flow can be retried |
@@ -149,7 +150,7 @@ It is **not** a direction flag. The previous model stored `credit_card \| debit 
 
 **Bill payments and refunds are not imported.** `classifyRow()` in [src/services/pdf.service.ts](src/services/pdf.service.ts) drops them and returns them in `skipped` for the upload modal to show. Paying a card moves money between the user's own accounts: the purchase rows already recorded the spending, so importing the payment counts the same pesos twice — once at the swipe, again at settlement, usually in a different month. Any negative row on a card statement is treated the same way, whatever it calls itself.
 
-**Duplicate imports are blocked by `fingerprint`** — `sha256(date|amount|description|occurrence)`, under a unique index on `{ user_id, fingerprint }`. Re-uploading a statement regenerates identical fingerprints and the rows are rejected; `insertMany({ ordered: false })` lets the non-duplicate rows through, and the count comes back as `duplicates`. The occurrence counter keeps genuinely repeated same-day charges distinct. **`fingerprint` is required and feeds a unique index**, so any row written outside `transaction.service.ts` must build one — legacy rows without it read as `null` and collide.
+**Duplicate imports are blocked by `fingerprint`** — `sha256(date|amount|source|occurrence)` (see `buildFingerprint()` — the description is deliberately left out, so an edited description still matches), under a unique index on `{ user_id, fingerprint }`. Re-uploading a statement regenerates identical fingerprints and the rows are rejected; `insertMany({ ordered: false })` lets the non-duplicate rows through, and the count comes back as `duplicates`. The occurrence counter keeps genuinely repeated same-day charges distinct. **`fingerprint` is required and feeds a unique index**, so any row written outside `transaction.service.ts` must build one — legacy rows without it read as `null` and collide.
 
 Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
 
@@ -173,6 +174,20 @@ In the wallet format the sign *is* the classification: negative is outgoing (spe
 
 Statement furniture is skipped by `NOISE_LINE` before blocks are built. The section header (`Transactions`) and the billing-range line beneath it carry no amount, so without this they merge into the first transaction on **every page** — gluing `Transactions to` onto the merchant name and handing the row the range's start date. That filed a 25 Feb charge on 28 Jan.
 
+### CSV Import
+
+The upload modal takes a CSV as well as a PDF. A CSV is read **in the browser** by [src/lib/csv-import.ts](src/lib/csv-import.ts) — no server extraction step — and lands in the same review table as a PDF, then saves through the same `POST /api/transactions`.
+
+Files come from two places, so columns are detected rather than fixed: our template (`Date, Description, Amount`, downloadable from the upload guide) or a bank/e-wallet export. Detection matches header names first, looking past preamble lines above the header, then falls back to guessing from cell contents; anything still unknown opens a column picker. Money received is left out like it is for PDFs — via a mapped Money in / Credit column, or, in a single signed Amount column, whichever sign is in the minority (the review screen lets the user flip it). Slashed dates default to month-first unless a value over 12 settles it; when ambiguous the user can switch.
+
+**Export and import share one format** — `Date, Description, Amount, Spent From, Statement` (`buildExportCsv()`), used by every Export button and the upload guide's "Export my data". The point is the round trip: export, add rows in a spreadsheet, import it back, and only the new rows are saved. That depends on two things:
+- **Each row keeps its own Spent From.** A statement has a single `type`, so the modal saves one statement per source. Do not collapse a CSV to the dropdown's source: the source is part of `fingerprint`, and re-importing a mixed export under one source would miss every duplicate and count each card and cash row twice. The dropdown only fills rows whose Spent From is blank or unrecognised.
+- **Import never updates.** Duplicates are matched on date, amount, source and occurrence — not description — so an edited description on an existing row is skipped as a duplicate, not saved as a change.
+
+Descriptions that a spreadsheet would run as a formula (`=`, `+`, `-`, `@`) are exported with a leading `'` and stripped again on import.
+
+**Every cell of the review table is editable, so `POST /api/transactions` treats rows as user input.** It rejects the whole request if any row lacks a valid `YYYY-MM-DD` date, a description, or an amount above zero, using `rowProblems()` from [src/lib/import-rows.ts](src/lib/import-rows.ts) — the same function the table uses to block Save. Previously the route trusted parser output and stored a missing date as *today* and a missing amount as ₱0.
+
 ### Dashboard UI & Routing
 
 All authenticated pages live under the `(dashboard)` route group:
@@ -186,7 +201,7 @@ All authenticated pages live under the `(dashboard)` route group:
 
 [src/app/(dashboard)/layout.tsx](src/app/(dashboard)/layout.tsx) handles session loading, unauthenticated redirect, and renders `LeftSidebar` for all four pages.
 
-`LeftSidebar` uses `usePathname()` + Next.js `<Link>` for URL-driven active states. The **Tools** section opens `UploadPDFModal` (Upload PDF) or triggers a client-side CSV export (Export Data). The **Latest Access** section is fetched live from `/api/transactions` and shows the 3 most recently uploaded statements.
+`LeftSidebar` uses `usePathname()` + Next.js `<Link>` for URL-driven active states. The **Tools** section opens `UploadPDFModal` (Upload PDF / CSV — the dashboard header's Upload button opens the same modal) or triggers a client-side CSV export (Export Data). The **Latest Access** section is fetched live from `/api/transactions` and shows the 3 most recently uploaded statements.
 
 The dashboard's trend badges come from `computeMonthlyTrends()` in [src/lib/transactions.ts](src/lib/transactions.ts), which compares the two most recent months **present in the transaction dates** rather than the wall-clock month — statements are usually uploaded well after the period they cover. With fewer than two distinct months it returns `null` and the card reads "Not enough history yet"; that empty state is deliberate, not a failure to load. These badges were hardcoded percentages until [#33](https://github.com/riellll/credit-management/pull/33).
 
