@@ -6,6 +6,8 @@
 // through pdf-parse, the API routes, and the upload modal.
 //
 // Requires a session cookie: run `node scripts/seed-test-session.mjs <email>`.
+// Also requires scripts/upload-cases.local.json (gitignored) listing your own
+// statements — see scripts/upload-cases.example.json for the shape.
 //
 // Usage:
 //   node scripts/verify-upload-flow.mjs
@@ -33,56 +35,15 @@ if (!fs.existsSync(cookieFile)) {
 }
 const cookie = fs.readFileSync(cookieFile, "utf8").trim();
 
-const PDF_DIR = "C:/Users/Gabriel/OneDrive/เอกสาร/maya ccc";
-
-const CASES = [
-  {
-    file: "MayaBlackCC.pdf",
-    label: "Maya Black card — Feb 2026",
-    expectType: "credit_card",
-    expectRows: 11,
-    expectTotal: 4703.51, // "Purchases 4,703.51 PHP" on page 1
-    expectSkipped: 1,
-  },
-  {
-    file: "MayaCreditCard_SoA_07a01bdc21bd430ab99bca31ca9ab2f8_2025AUG1111.pdf",
-    label: "Maya Black card — Aug 2025",
-    expectType: "credit_card",
-    expectRows: 9,
-    expectTotal: 7652.23, // "7,652.23 PHP" purchases line
-    expectSkipped: 1,
-  },
-  {
-    // Pairs with the July wallet statement: its BILL PAYMENT is the same
-    // ₱19,496.23 the wallet shows as a Paid bill on 9 Jul. Also carries a
-    // same-day purchase and refund at identical amounts (₱341.00), which the
-    // sign rule has to tell apart.
-    file: "27 july 2026 cc.pdf",
-    label: "Maya Black card — Jul 2026",
-    expectType: "credit_card",
-    expectRows: 19,
-    expectTotal: 8630.68, // "Purchases 8,630.68 PHP"
-    expectSkipped: 2,
-  },
-  {
-    // 6 pages, a foreign-currency charge, and a merchant refund — the hardest
-    // of the four, and the one that caught the USD-amount bug.
-    file: "27 August 2026.pdf",
-    label: "Maya Black card — Aug 2026",
-    expectType: "credit_card",
-    expectRows: 16,
-    expectTotal: 15860.58, // "Purchases 15,860.58 PHP"
-    expectSkipped: 2, // BILL PAYMENT + the reversed TikTok order
-  },
-  {
-    file: "MayaWallet_SoA_f88-54963e6a4a08_01-Jul-2026_31-Jul-2026.pdf",
-    label: "Maya wallet — Jul 2026",
-    expectType: "wallet",
-    expectRows: 7,
-    expectTotal: 23854.73, // "- Total outgoing PHP 23,854.73"
-    expectSkipped: 2,
-  },
-];
+// The statements are real bank PDFs, so neither they nor anything read off
+// them (filenames, totals, row counts) lives in the repo. Each machine keeps
+// its own list in a gitignored file shaped like upload-cases.example.json.
+const casesFile = path.join(__dirname, "upload-cases.local.json");
+if (!fs.existsSync(casesFile)) {
+  console.error("No scripts/upload-cases.local.json — copy scripts/upload-cases.example.json and point it at your own statements.");
+  process.exit(1);
+}
+const { pdfDir: PDF_DIR, cases: CASES } = JSON.parse(fs.readFileSync(casesFile, "utf8"));
 
 const peso = (n) => `PHP ${n.toFixed(2)}`;
 const checks = [];

@@ -92,6 +92,7 @@ export default function OnboardingPage() {
               type="text"
               placeholder="John Doe"
               value={displayName}
+              maxLength={80}
               onChange={(e) => setDisplayName(e.target.value)}
               required
             />
@@ -107,6 +108,7 @@ export default function OnboardingPage() {
               type="text"
               placeholder="Acme Inc."
               value={company}
+              maxLength={120}
               onChange={(e) => setCompany(e.target.value)}
             />
           </div>
@@ -121,6 +123,7 @@ export default function OnboardingPage() {
               type="tel"
               placeholder="+1 (555) 123-4567"
               value={phone}
+              maxLength={40}
               onChange={(e) => setPhone(e.target.value)}
             />
           </div>

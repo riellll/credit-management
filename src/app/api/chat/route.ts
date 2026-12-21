@@ -5,6 +5,13 @@ import { auth } from '@/lib/auth';
 import { getTransactionsByUser } from '@/services/transaction.service';
 import { consumeChatQuota } from '@/services/usage.service';
 import { spendOf, spendByType, statementTypeLabel } from '@/lib/transactions';
+import {
+  MAX_HISTORY_MESSAGES,
+  MAX_IMAGES_PER_REQUEST,
+  MAX_MESSAGE_CHARS,
+  textLength,
+  trimHistory,
+} from '@/lib/chat-limits';
 
 const client = new Anthropic();
 
@@ -181,8 +188,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Messages are required' }, { status: 400 });
     }
 
-    const messages: ChatMessage[] = [];
-    for (const m of rawMessages) {
+    // Only the newest turns are ever sent on, so only those are validated.
+    const parsed: ChatMessage[] = [];
+    for (const m of rawMessages.slice(-MAX_HISTORY_MESSAGES)) {
       if (m.role !== 'user' && m.role !== 'assistant') {
         return NextResponse.json({ error: 'Invalid message role' }, { status: 400 });
       }
@@ -193,7 +201,27 @@ export async function POST(request: NextRequest) {
       if (Array.isArray(content) && content.some((b) => b.type === 'image') && m.role !== 'user') {
         return NextResponse.json({ error: 'Only user messages may include images' }, { status: 400 });
       }
-      messages.push({ role: m.role, content });
+      parsed.push({ role: m.role, content });
+    }
+
+    const latest = parsed[parsed.length - 1];
+    if (latest.role !== 'user') {
+      return NextResponse.json({ error: 'The last message must be from the user' }, { status: 400 });
+    }
+    if (textLength(latest.content) > MAX_MESSAGE_CHARS) {
+      return NextResponse.json(
+        { error: `That message is too long. Keep it under ${MAX_MESSAGE_CHARS.toLocaleString()} characters.` },
+        { status: 400 }
+      );
+    }
+
+    const messages = trimHistory(parsed);
+    const imageCount = messages.reduce(
+      (n, m) => n + (Array.isArray(m.content) ? m.content.filter((b) => b.type === 'image').length : 0),
+      0
+    );
+    if (imageCount > MAX_IMAGES_PER_REQUEST) {
+      return NextResponse.json({ error: 'Attach one photo at a time.' }, { status: 400 });
     }
 
     // Enforce per-user rate limits before spending any tokens.
@@ -307,13 +335,10 @@ export async function POST(request: NextRequest) {
           ? 'The AI account is out of credits. Please add credits in the Anthropic console.'
           : error.status === 429
           ? 'The AI is busy right now. Please try again in a moment.'
-          : `AI request failed: ${error.message}`;
+          : 'The AI request failed. Please try again.';
       return NextResponse.json({ error: message }, { status: error.status });
     }
 
-    return NextResponse.json(
-      { error: 'Failed to get AI response', details: error instanceof Error ? error.message : 'Unknown error' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to get AI response' }, { status: 500 });
   }
 }

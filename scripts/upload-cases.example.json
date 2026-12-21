@@ -1,0 +1,23 @@
+{
+  "pdfDir": "C:/path/to/your/statements",
+  "cases": [
+    {
+      "file": "card-statement.pdf",
+      "label": "Credit card — one month",
+      "expectType": "credit_card",
+      "expectRows": 12,
+      "expectTotal": 5000.0,
+      "expectSkipped": 1,
+      "note": "expectTotal is the statement's own Purchases line; expectSkipped counts bill payments and refunds"
+    },
+    {
+      "file": "wallet-statement.pdf",
+      "label": "E-wallet — one month",
+      "expectType": "wallet",
+      "expectRows": 7,
+      "expectTotal": 2500.0,
+      "expectSkipped": 2,
+      "note": "expectTotal is the statement's Total outgoing; expectSkipped counts money received"
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useAIChat } from "./ai/AIChatContext";
+import { MAX_MESSAGE_CHARS } from "@/lib/chat-limits";
 
 type ChatContentBlock =
   | { type: "text"; text: string }
@@ -709,6 +710,7 @@ export default function AIAssistantPanel() {
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
+            maxLength={MAX_MESSAGE_CHARS}
             disabled={isStreaming}
             placeholder={isStreaming ? "Thinking..." : "Ask about your transactions, or describe a purchase..."}
             className="flex-1 bg-transparent outline-none disabled:opacity-60"
