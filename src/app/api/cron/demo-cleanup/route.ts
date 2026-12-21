@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { countActiveDemoUsers, sweepExpiredDemoSandboxes } from '@/services/demo.service';
+import { verifyCronSecret } from '@/lib/authz';
 
 /**
  * Deletes demo sandboxes whose lifetime has run out, along with everything
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
   }
 
   const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${cronSecret}`) {
+  if (!verifyCronSecret(authHeader, cronSecret)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

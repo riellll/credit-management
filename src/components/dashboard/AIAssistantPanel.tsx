@@ -20,7 +20,7 @@ type ProposedTransaction = {
 
 type ProposalState = {
   data: ProposedTransaction;
-  status: "pending" | "saving" | "saved" | "error";
+  status: "pending" | "saving" | "saved" | "duplicate" | "error";
   error?: string;
 };
 
@@ -314,7 +314,29 @@ export default function AIAssistantPanel() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Failed to save transactions");
-      toSave.forEach(({ i }) => setProposalStatus(messageIndex, i, "saved"));
+
+      // The backend groups rows by date+type and only reports aggregate
+      // inserted/duplicate counts per group, so a row can be marked
+      // "duplicate" (rather than assumed "saved") only when its entire group
+      // came back with zero inserted — meaning every row in it collided.
+      const groups: { inserted: number; duplicates: number }[] = Array.isArray(data?.groups) ? data.groups : [];
+      const groupOrder: string[] = [];
+      const groupMembers = new Map<string, number[]>();
+      toSave.forEach(({ i, data: d }) => {
+        const key = `${d.date}__${d.type}`;
+        if (!groupMembers.has(key)) {
+          groupMembers.set(key, []);
+          groupOrder.push(key);
+        }
+        groupMembers.get(key)!.push(i);
+      });
+
+      groupOrder.forEach((key, idx) => {
+        const indices = groupMembers.get(key) ?? [];
+        const group = groups[idx];
+        const status = group && group.inserted === 0 && group.duplicates === indices.length ? "duplicate" : "saved";
+        indices.forEach((i) => setProposalStatus(messageIndex, i, status));
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to save transactions";
       toSave.forEach(({ i }) => setProposalStatus(messageIndex, i, "error", message));
@@ -339,7 +361,11 @@ export default function AIAssistantPanel() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || "Failed to save transaction");
-      setProposalStatus(messageIndex, proposalIndex, "saved");
+      // A single-row save maps to exactly one group, so its inserted/duplicates
+      // counts tell us definitively whether this row was already on file.
+      const group = Array.isArray(data?.groups) ? data.groups[0] : null;
+      const status = group && group.inserted === 0 && group.duplicates > 0 ? "duplicate" : "saved";
+      setProposalStatus(messageIndex, proposalIndex, status);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to save transaction";
       setProposalStatus(messageIndex, proposalIndex, "error", message);
@@ -537,14 +563,18 @@ export default function AIAssistantPanel() {
                           }}
                         >
                           <p style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: "8px" }}>
-                            {proposal.status === "saved" ? "Added to your transactions" : "Proposed transaction — review & confirm"}
+                            {proposal.status === "saved"
+                              ? "Added to your transactions"
+                              : proposal.status === "duplicate"
+                              ? "Already in your transactions"
+                              : "Proposed transaction — review & confirm"}
                           </p>
 
                           <div className="flex flex-col gap-1.5">
                             <input
                               type="text"
                               value={proposal.data.description}
-                              disabled={proposal.status === "saving" || proposal.status === "saved"}
+                              disabled={proposal.status === "saving" || proposal.status === "saved" || proposal.status === "duplicate"}
                               onChange={(e) => updateProposalField(i, pi, "description", e.target.value)}
                               placeholder="Description"
                               className="px-2 py-1.5 rounded-md disabled:opacity-70"
@@ -554,14 +584,14 @@ export default function AIAssistantPanel() {
                               <input
                                 type="date"
                                 value={proposal.data.date}
-                                disabled={proposal.status === "saving" || proposal.status === "saved"}
+                                disabled={proposal.status === "saving" || proposal.status === "saved" || proposal.status === "duplicate"}
                                 onChange={(e) => updateProposalField(i, pi, "date", e.target.value)}
                                 className="flex-1 px-2 py-1.5 rounded-md disabled:opacity-70"
                                 style={{ fontSize: "12px", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)", color: "var(--text-primary)" }}
                               />
                               <select
                                 value={proposal.data.type}
-                                disabled={proposal.status === "saving" || proposal.status === "saved"}
+                                disabled={proposal.status === "saving" || proposal.status === "saved" || proposal.status === "duplicate"}
                                 onChange={(e) => updateProposalField(i, pi, "type", e.target.value)}
                                 className="px-2 py-1.5 rounded-md disabled:opacity-70"
                                 style={{ fontSize: "12px", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)", color: "var(--text-primary)" }}
@@ -577,7 +607,7 @@ export default function AIAssistantPanel() {
                                 step="0.01"
                                 min="0"
                                 value={proposal.data.amount}
-                                disabled={proposal.status === "saving" || proposal.status === "saved"}
+                                disabled={proposal.status === "saving" || proposal.status === "saved" || proposal.status === "duplicate"}
                                 onChange={(e) => updateProposalField(i, pi, "amount", e.target.value)}
                                 className="flex-1 px-2 py-1.5 rounded-md disabled:opacity-70"
                                 style={{ fontSize: "12px", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)", color: "var(--text-primary)" }}
@@ -589,7 +619,7 @@ export default function AIAssistantPanel() {
                             <p style={{ fontSize: "10px", color: "#EF4444", marginTop: "6px" }}>{proposal.error}</p>
                           )}
 
-                          {proposal.status !== "saved" && (
+                          {proposal.status !== "saved" && proposal.status !== "duplicate" && (
                             <div className="flex gap-1.5 mt-2.5">
                               <button
                                 onClick={() => confirmProposal(i, pi)}
