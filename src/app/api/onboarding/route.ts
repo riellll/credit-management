@@ -4,6 +4,14 @@ import { headers } from "next/headers";
 import connectDB from "@/lib/mongodb";
 import BetterAuthUser from "@/models/BetterAuthUser";
 
+/** Matches the maxLength attributes on the onboarding form. */
+const MAX_LENGTH = { displayName: 80, company: 120, phone: 40 } as const;
+
+/** A trimmed non-empty string, or null for anything else (missing, blank, or not a string). */
+function optionalText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 export async function POST(request: NextRequest) {
   try {
     // Get session from Better Auth
@@ -17,12 +25,24 @@ export async function POST(request: NextRequest) {
 
     // Parse request body
     const body = await request.json();
-    const { displayName, company, phone, acceptedTerms } = body;
+    const { acceptedTerms } = body;
+    const displayName = optionalText(body.displayName);
+    const company = optionalText(body.company);
+    const phone = optionalText(body.phone);
 
     // Validate required fields
-    if (!displayName || !displayName.trim()) {
+    if (!displayName) {
       return NextResponse.json(
         { error: "Display name is required" },
+        { status: 400 }
+      );
+    }
+
+    if (displayName.length > MAX_LENGTH.displayName || (company?.length ?? 0) > MAX_LENGTH.company || (phone?.length ?? 0) > MAX_LENGTH.phone) {
+      return NextResponse.json(
+        {
+          error: `Keep the display name under ${MAX_LENGTH.displayName} characters, the company under ${MAX_LENGTH.company}, and the phone under ${MAX_LENGTH.phone}.`,
+        },
         { status: 400 }
       );
     }
@@ -44,8 +64,8 @@ export async function POST(request: NextRequest) {
         $set: {
           name: displayName,
           displayName: displayName,
-          company: company?.trim() || null,
-          phone: phone?.trim() || null,
+          company,
+          phone,
           isOnboarded: true,
           acceptedTerms: true,
           acceptedTermsAt: new Date(),
@@ -64,8 +84,7 @@ export async function POST(request: NextRequest) {
     console.error("Error completing onboarding:", error);
     return NextResponse.json(
       {
-        error: "Failed to complete onboarding",
-        details: error instanceof Error ? error.message : "Unknown error",
+        error: "Failed to complete onboarding"
       },
       { status: 500 }
     );

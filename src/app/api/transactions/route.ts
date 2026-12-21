@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Error saving transaction:', error);
     return NextResponse.json(
-      { error: 'Failed to save transaction', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to save transaction' },
       { status: 500 }
     );
   }
@@ -105,7 +105,7 @@ export async function DELETE(request: NextRequest) {
   } catch (error) {
     console.error('Error deleting transaction:', error);
     return NextResponse.json(
-      { error: 'Failed to delete', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to delete' },
       { status: 500 }
     );
   }
@@ -131,7 +131,7 @@ export async function GET() {
   } catch (error) {
     console.error('Error fetching transactions:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch transactions', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to fetch transactions' },
       { status: 500 }
     );
   }

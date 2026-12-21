@@ -33,11 +33,16 @@ export async function POST(request: NextRequest) {
     const text = await extractText(file);
     const { transactions, statementType, skipped } = parseTransactions(text);
 
-    return NextResponse.json({ text, transactions, statementType, skipped });
+    // The raw extracted text stays on the server: the client only needs the
+    // parsed rows, and echoing the whole statement back is needless exposure.
+    return NextResponse.json(
+      { transactions, statementType, skipped },
+      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+    );
   } catch (error) {
     console.error('PDF parse error:', error);
     return NextResponse.json(
-      { error: 'Failed to parse PDF', details: error instanceof Error ? error.message : String(error) },
+      { error: 'Failed to parse PDF' },
       { status: 500 }
     );
   }
