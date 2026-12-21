@@ -146,7 +146,7 @@ When querying users outside the auth library, use `BetterAuthUser` (which wraps 
 | `wallet` | E-money balance (Maya Wallet, GCash) |
 | `cash` | Physical cash |
 
-It is **not** a direction flag. The previous model stored `credit_card \| debit \| cash` and derived debit/credit from a sign flip in `signedFlow()`; that read a card bill payment as ₱6,830 of *income*. Both the flip and the `debit` value are gone — `debit` names the instrument (a debit card reaches a wallet or bank balance), not the source. A bank/savings statement (Maya Bank, BPI) is a fourth source and wants its own value rather than being folded into `wallet`.
+It is **not** a direction flag. The previous model stored `credit_card \| debit \| cash` and derived debit/credit from a sign flip in `signedFlow()`; that read a card bill payment as *income*. Both the flip and the `debit` value are gone — `debit` names the instrument (a debit card reaches a wallet or bank balance), not the source. A bank/savings statement (Maya Bank, BPI) is a fourth source and wants its own value rather than being folded into `wallet`.
 
 **Bill payments and refunds are not imported.** `classifyRow()` in [src/services/pdf.service.ts](src/services/pdf.service.ts) drops them and returns them in `skipped` for the upload modal to show. Paying a card moves money between the user's own accounts: the purchase rows already recorded the spending, so importing the payment counts the same pesos twice — once at the swipe, again at settlement, usually in a different month. Any negative row on a card statement is treated the same way, whatever it calls itself.
 
@@ -164,13 +164,13 @@ Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
 
 | Wallet layout | What it breaks |
 |---|---|
-| `-PHP 849.50` — sign *outside* the number | Generic matcher reads it as positive |
+| `-PHP 120.50` — sign *outside* the number | Generic matcher reads it as positive |
 | A second amount per row (running balance) | Card parser takes the **last** amount, so every row became its balance |
 | Detail on its own line below the row | Block buffering paired each row with the **previous** row's text |
 
-Together these turned a ₱23,854.73 statement into ₱53,177.49 of invented spending, with both deposits imported as purchases.
+Together these turned one wallet statement into more than double its real outgoing total, with both deposits imported as purchases.
 
-In the wallet format the sign *is* the classification: negative is outgoing (spending), positive is money received and gets skipped with reason `incoming`. Both parsers reconcile exactly against the statement's own totals — the card against its Purchases line (₱4,703.51), the wallet against Total outgoing (₱23,854.73). **Use those totals as the regression check** when touching either parser.
+In the wallet format the sign *is* the classification: negative is outgoing (spending), positive is money received and gets skipped with reason `incoming`. Both parsers reconcile exactly against the statement's own totals — the card against its Purchases line, the wallet against Total outgoing. **Use those totals as the regression check** when touching either parser; `scripts/verify-upload-flow.mjs` asserts them for the statements listed in your local `upload-cases.local.json`.
 
 Statement furniture is skipped by `NOISE_LINE` before blocks are built. The section header (`Transactions`) and the billing-range line beneath it carry no amount, so without this they merge into the first transaction on **every page** — gluing `Transactions to` onto the merchant name and handing the row the range's start date. That filed a 25 Feb charge on 28 Jan.
 
