@@ -22,6 +22,19 @@ export default function DemoStarter() {
     started.current = true;
 
     (async () => {
+      // Any session cookie that reaches this component is dead: the page
+      // redirects live sessions to /. It is left behind by "Exit demo" (the
+      // purge deletes the session row, not the browser's cookie) or by the
+      // cleanup sweep deleting an expired sandbox. Better Auth's anonymous
+      // sign-in looks the dead cookie up, queues a cookie deletion, then
+      // creates the new user and session — and the deletion is what reaches
+      // the browser. The visitor bounces to /login and the new sandbox is
+      // orphaned until the sweep. Clearing the cookie first avoids both.
+      // signOut clears cookies even when the session is already gone.
+      // The login page's demo button doesn't need this: its useSession()
+      // check runs on load, and get-session deletes a dead cookie itself.
+      await authClient.signOut().catch(() => {});
+
       const { error } = await authClient.signIn.anonymous();
       if (error) {
         setFailed(true);
