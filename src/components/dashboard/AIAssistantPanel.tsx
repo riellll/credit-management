@@ -385,7 +385,7 @@ export default function AIAssistantPanel() {
 
   return (
     <aside
-      className="flex flex-col h-screen shrink-0"
+      className="flex flex-col h-full shrink-0"
       style={{
         width: "340px",
         borderLeft: "1px solid var(--border-base)",
