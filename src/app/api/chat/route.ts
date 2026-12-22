@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { headers } from 'next/headers';
-import { auth } from '@/lib/auth';
+import { requireSession } from '@/lib/authz';
 import { getTransactionsByUser } from '@/services/transaction.service';
 import { consumeChatQuota } from '@/services/usage.service';
 import { getUserPlan } from '@/services/payment.service';
@@ -63,10 +62,13 @@ function normalizeContent(content: unknown): string | ChatContentBlock[] | null 
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth.api.getSession({ headers: await headers() });
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    // Acts only on the caller's own data: quota, transactions and plan are
+    // all looked up by session.user.id.
+    const authz = await requireSession();
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.message }, { status: authz.status });
     }
+    const { session } = authz;
 
     const body = await request.json() as { messages: Array<{ role: unknown; content: unknown }> };
     const rawMessages = body.messages;
@@ -178,12 +180,12 @@ export async function POST(request: NextRequest) {
  * the configuration.
  */
 export async function GET() {
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const authz = await requireSession();
+  if (!authz.ok) {
+    return NextResponse.json({ error: authz.message }, { status: authz.status });
   }
 
-  const plan = await getUserPlan(session.user.id);
+  const plan = await getUserPlan(authz.session.user.id);
   return NextResponse.json(
     { provider: chatProviderFor(plan).id },
     { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
