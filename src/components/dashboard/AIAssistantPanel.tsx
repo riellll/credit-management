@@ -83,6 +83,26 @@ export default function AIAssistantPanel() {
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Which model answers this account. Only demo sandboxes can be on Gemini's
+  // free tier, where Google may use chats to improve its models — the footer
+  // says so, since visitors can attach photos of their own receipts.
+  const [provider, setProvider] = useState<"claude" | "gemini" | null>(null);
+  useEffect(() => {
+    if (!isOpen || provider) return;
+    let cancelled = false;
+    fetch("/api/chat", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && (data?.provider === "claude" || data?.provider === "gemini")) setProvider(data.provider);
+      })
+      .catch(() => {
+        /* the notice is informational; the chat itself still works */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, provider]);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
@@ -365,7 +385,7 @@ export default function AIAssistantPanel() {
 
   return (
     <aside
-      className="flex flex-col h-screen shrink-0"
+      className="flex flex-col h-full shrink-0"
       style={{
         width: "340px",
         borderLeft: "1px solid var(--border-base)",
@@ -732,7 +752,9 @@ export default function AIAssistantPanel() {
           </button>
         </div>
         <p style={{ fontSize: "10px", color: "var(--text-tertiary)", textAlign: "center", marginTop: "8px" }}>
-          AI responses are based on your uploaded statements
+          {provider === "gemini"
+            ? "Demo chat uses Gemini's free tier — Google may train on it. Use sample receipts only."
+            : "AI responses are based on your uploaded statements"}
         </p>
       </div>
     </aside>
