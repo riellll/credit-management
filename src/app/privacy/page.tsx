@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "How Spendwise collects, uses, and protects your data.",
 };
 
-const LAST_UPDATED = "June 28, 2026";
+const LAST_UPDATED = "December 22, 2026";
 const CONTACT_EMAIL = "support@spendwise.app"; // TODO: replace with your real contact email
 
 export default function PrivacyPage() {
@@ -64,6 +64,13 @@ export default function PrivacyPage() {
             not used by us to train models. Please review Anthropic&apos;s policies for details on
             their handling of API data.
           </p>
+          <p className="mt-3">
+            Demo accounts (the &quot;Try the live demo&quot; sandboxes, which need no sign-in) may instead
+            use Google&apos;s Gemini API on its free tier. Under Google&apos;s terms for that tier,
+            Google may use the messages and images you send to improve its products and models. The
+            chat panel says when this applies. Use only sample data in the demo, and do not attach
+            photos of real receipts or statements.
+          </p>
         </Section>
 
         <Section title="How your data is stored and shared">
@@ -71,7 +78,7 @@ export default function PrivacyPage() {
             Your data is stored in a managed MongoDB database. We do not sell your personal
             information. We share data only with service providers that help us run Spendwise —
             for example our database host (MongoDB Atlas), authentication (Google), email (Resend),
-            and AI processing (Anthropic) — and only as needed to provide the service, or where
+            and AI processing (Anthropic, and Google for demo accounts) — and only as needed to provide the service, or where
             required by law.
           </p>
         </Section>
