@@ -37,6 +37,7 @@ DEMO_MODE_ENABLED=          # "true" enables public demo sandboxes; anything els
 DEMO_TTL_HOURS=             # How long a sandbox lives before cleanup can delete it (default 24)
 DEMO_MAX_ACTIVE_USERS=      # Ceiling on concurrent sandboxes (default 200)
 DEMO_GLOBAL_CHAT_DAILY_CAP= # Total AI messages ALL demo sandboxes share per day (default 300)
+FREE_GLOBAL_CHAT_DAILY_CAP= # Total AI messages ALL free accounts share per day (default 200; 0 turns free chat off; Pro is exempt)
 DEMO_AI_PROVIDER=           # "gemini" answers demo chat with Gemini; anything else (default) uses Claude
 GEMINI_API_KEY=             # Gemini API key, needed only when DEMO_AI_PROVIDER=gemini
 GEMINI_MODEL=               # Optional override, default gemini-3.5-flash-lite
@@ -119,7 +120,7 @@ Public, throwaway sandboxes so the app can be shown to people who have no accoun
 
 **Demo is a third `PlanId`, never a fake payment.** `getUserPlan` and `getBillingStatus` short-circuit on `isDemo` *before* querying `Payment`. Do not grant demo access by inserting a `status: 'paid'` row — that collection has a second reader, `claimDueRenewalReminders`, which would email a renewal notice to a throwaway address and count revenue nobody paid.
 
-**The per-sandbox AI limit is not a spend cap.** Sandbox creation is public, so N sandboxes buy N × the per-user allowance. The actual bound is the shared counter in `consumeChatQuota` keyed `__demo_global__`, capped by `DEMO_GLOBAL_CHAT_DAILY_CAP`.
+**The per-sandbox AI limit is not a spend cap.** Sandbox creation is public, so N sandboxes buy N × the per-user allowance. The actual bound is the shared counter in `consumeChatQuota` keyed `__demo_global__`, capped by `DEMO_GLOBAL_CHAT_DAILY_CAP`. Free accounts have the same problem — N Google accounts buy N allowances, all on the paid Claude API — so they share a second counter, `__free_global__`, capped by `FREE_GLOBAL_CHAT_DAILY_CAP` (default 200, sized to a ~$30/month Anthropic spend limit). **Pro is deliberately outside that pool**, so a paying customer never loses the assistant because someone farmed free accounts; the refusal message offers Pro for that reason. Keep the cap sized to the Anthropic Console spend limit: that limit is the hard backstop, this cap stops one bad day from spending the whole month's budget.
 
 **Demo chat can run on Gemini; real accounts never do.** `chatProviderFor()` in [src/services/chat/index.ts](src/services/chat/index.ts) picks the model from the plan read out of the database — never from the request — so `/api/chat` answers demo sandboxes with Gemini when `DEMO_AI_PROVIDER=gemini` and everyone else with Claude. The Gemini key is meant to be free-tier, where Google may train on prompts, which is why real statements must never reach it and why the chat panel shows demo visitors a notice (it asks `GET /api/chat` which provider applies). When Gemini's project-wide free quota runs out, demo chat answers "busy" and **does not fall back to Claude** — a fallback would quietly put the demo back on the paid bill. Each provider lives in its own adapter (`claude.ts`, `gemini.ts`) and emits the same `text` / `proposal` events, so the panel doesn't know which model answered; the system prompt and `propose_transaction` schema are shared in `prompt.ts`.
 

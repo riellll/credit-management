@@ -2,7 +2,7 @@ import { mongo } from 'mongoose';
 import connectDB from '@/lib/mongodb';
 import ChatUsage from '@/models/ChatUsage';
 import { getUserPlan } from '@/services/payment.service';
-import { CHAT_LIMITS, type PlanId } from '@/lib/plans';
+import { CHAT_LIMITS, FREE_GLOBAL_USAGE_KEY, freeGlobalChatDailyCap, type PlanId } from '@/lib/plans';
 import { DEMO_GLOBAL_USAGE_KEY, demoGlobalChatDailyCap } from '@/lib/demo';
 
 export type QuotaResult =
@@ -62,8 +62,8 @@ async function releaseSlot(key: string, period: string): Promise<void> {
 
 /**
  * Takes one message from the user's daily and monthly allowance, and for a demo
- * sandbox from the allowance every sandbox shares today. Returns whether the
- * request is allowed.
+ * sandbox or a free account from the allowance its whole plan shares today.
+ * Returns whether the request is allowed.
  *
  * Limits depend on the user's plan: free users get the base allowance, users who
  * bought the one-time Pro upgrade get the higher one. Usage counters are shared
@@ -123,6 +123,23 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
       message:
         "The demo's shared daily AI allowance is used up for today. It resets at midnight UTC — " +
         'sign in with Google for your own account and full limits.',
+    };
+  }
+
+  // Same reasoning for free accounts: N Google accounts buy N allowances, so
+  // this shared counter is what bounds the daily Claude bill from free usage.
+  // Pro is outside it (see freeGlobalChatDailyCap), which is also why a free
+  // user refused here is told an upgrade would get them through.
+  if (plan === 'free' && (await claimSlot(FREE_GLOBAL_USAGE_KEY, dayKey, freeGlobalChatDailyCap())) === null) {
+    await Promise.all([releaseSlot(userId, dayKey), releaseSlot(userId, monthKey)]);
+    return {
+      allowed: false,
+      plan,
+      reason: 'daily',
+      upgradable: true,
+      message:
+        "Today's free AI allowance, shared by all free accounts, is used up. It resets at " +
+        "midnight UTC — or upgrade to Pro, which isn't affected by this limit.",
     };
   }
 
