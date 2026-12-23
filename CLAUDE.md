@@ -99,10 +99,11 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `verify-csv-import.mjs` | Regression suite for CSV import and export — 44 checks, runs in a demo account, no session needed |
 | `migrate-to-spending-model.mjs` | One-off: `debit`→`wallet`, positive amounts, backfills `fingerprint` |
 | `rebuild-fingerprints.mjs` | Recomputes every fingerprint — run after changing `buildFingerprint()` |
+| `fix-duplicate-accounts.mjs` | Removes leftover duplicate login records and adds the unique index that blocks new ones — run once per database (`--db <name>`) |
 | `cleanup-auth.ts` | Wipes the auth collections so the Google onboarding flow can be retried |
 | `fix-user-indexes.ts` | Drops the stray `id_1` index on the `user` collection |
 
-Both migration scripts take `--apply`; without it they report what they would do and write nothing.
+Both migration scripts and `fix-duplicate-accounts.mjs` take `--apply`; without it they report what they would do and write nothing.
 
 Google blocks sign-in from automation-controlled browsers, so **never try to drive the OAuth flow from Playwright** — seed a session with `seed-test-session.mjs` instead. PayMongo likewise can't reach `localhost`, so payments need `simulate-paymongo-webhook.mjs` to confirm.
 
