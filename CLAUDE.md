@@ -165,6 +165,8 @@ Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
 
 `POST /api/upload` accepts a multipart form upload, extracts text via `pdf-parse`, and runs regex patterns to identify transaction rows. It returns `{ transactions, statementType, skipped }` and saves nothing; `POST /api/transactions` persists.
 
+**PDF uploads are limited per account per day** by `consumeUploadQuota()` in [src/services/usage.service.ts](src/services/usage.service.ts): 50 for Free and Pro, 10 for demo accounts, reset at midnight UTC. It runs before the body is read, and failed uploads count too, so a loop of broken files is not free. The count is a `ChatUsage` row with the period `upload-day:YYYY-MM-DD`, separate from the AI message counts. CSV import never reaches this route.
+
 `detectStatementType()` guesses the source from card-only keywords first, then wallet, then cash, defaulting to `wallet`. It is **only a guess**, so the upload modal shows a **Spent From** dropdown to correct it before saving. The older rule also matched "billing date" and "statement of account", which claimed `credit_card` for almost any PDF.
 
 **The two Maya formats need two parsers.** `looksLikeWalletStatement()` dispatches to `parseWalletStatement()`; everything else goes through the block parser. Do not try to merge them — three things in the wallet layout break the card reader outright:

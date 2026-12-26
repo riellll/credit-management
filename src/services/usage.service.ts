@@ -1,6 +1,7 @@
 import { mongo } from 'mongoose';
 import connectDB from '@/lib/mongodb';
 import ChatUsage from '@/models/ChatUsage';
+import { isDemoUser } from '@/services/demo.service';
 import { getUserPlan } from '@/services/payment.service';
 import { CHAT_LIMITS, FREE_GLOBAL_USAGE_KEY, freeGlobalChatDailyCap, type PlanId } from '@/lib/plans';
 import { DEMO_GLOBAL_USAGE_KEY, demoGlobalChatDailyCap } from '@/lib/demo';
@@ -148,5 +149,44 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
     plan,
     dailyRemaining: limits.daily - dayCount,
     monthlyRemaining: limits.monthly - monthCount,
+  };
+}
+
+/**
+ * PDFs one account may send to the parser per UTC day. Free and Pro share a
+ * number because this guards against abuse and is not a feature to sell. Demo
+ * accounts get less because anyone can create one.
+ */
+const UPLOADS_PER_DAY = 50;
+const DEMO_UPLOADS_PER_DAY = 10;
+
+export type UploadQuotaResult =
+  | { allowed: true }
+  | { allowed: false; message: string; retryAfterSeconds: number };
+
+function secondsToNextUtcMidnight(now: Date): number {
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return Math.ceil((midnight - now.getTime()) / 1000);
+}
+
+/**
+ * Takes one PDF upload from the user's daily allowance.
+ *
+ * The `upload-` prefix keeps this count apart from the AI message counts in
+ * the same collection. The unit is never released, even when the upload goes
+ * on to fail: otherwise a loop of broken files would be unlimited.
+ */
+export async function consumeUploadQuota(userId: string): Promise<UploadQuotaResult> {
+  await connectDB();
+  const now = new Date();
+  const limit = (await isDemoUser(userId)) ? DEMO_UPLOADS_PER_DAY : UPLOADS_PER_DAY;
+
+  if ((await claimSlot(userId, `upload-${periodKeys(now).dayKey}`, limit)) !== null) {
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    message: `You've reached your daily limit of ${limit} PDF uploads. It resets at midnight UTC. You can still import a CSV.`,
+    retryAfterSeconds: secondsToNextUtcMidnight(now),
   };
 }
