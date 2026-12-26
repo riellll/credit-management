@@ -27,6 +27,12 @@
 - [ ] Manual steps:
       <!-- e.g. uploaded a statement PDF, confirmed rows appear on /transactions -->
 
+## Review
+
+<!-- Result of running /review in Claude Code on the whole branch: what it
+     found, what was fixed, what could not be tested. Nothing on GitHub reviews
+     the diff, so an empty section means the branch was not reviewed. -->
+
 ## Security checklist
 
 <!-- src/middleware.ts authenticates but does NOT authorise per resource, so
