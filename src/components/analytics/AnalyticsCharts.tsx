@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
-import { spendOf, spendByType, type StatementType } from "@/lib/transactions";
+import { spendOf, spendByType, parseTransactionDate, type StatementType } from "@/lib/transactions";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -77,9 +77,9 @@ function buildDerivedData(allTxs: Tx[]) {
   const card = new Array(12).fill(0);
   const own = new Array(12).fill(0);
   for (const tx of allTxs) {
-    if (!tx.date || !tx.amount) continue;
-    const d = new Date(tx.date);
-    if (isNaN(d.getTime())) continue;
+    if (!tx.amount) continue;
+    const d = parseTransactionDate(tx.date);
+    if (!d) continue;
     const m = d.getMonth();
     if (tx.type === "credit_card") card[m] += spendOf(tx.amount);
     else own[m] += spendOf(tx.amount);
@@ -214,9 +214,8 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
   const monthsWithData = useMemo(() => {
     const set = new Set<number>();
     for (const tx of everyTx) {
-      if (!tx.date) continue;
-      const d = new Date(tx.date);
-      if (!isNaN(d.getTime())) set.add(d.getMonth());
+      const d = parseTransactionDate(tx.date);
+      if (d) set.add(d.getMonth());
     }
     return [...set].sort((a, b) => a - b);
   }, [everyTx]);
@@ -225,9 +224,8 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
     return everyTx.filter((tx) => {
       if (view !== "all" && tx.type !== view) return false;
       if (month !== "all") {
-        if (!tx.date) return false;
-        const d = new Date(tx.date);
-        if (isNaN(d.getTime()) || d.getMonth() !== month) return false;
+        const d = parseTransactionDate(tx.date);
+        if (!d || d.getMonth() !== month) return false;
       }
       return true;
     });
