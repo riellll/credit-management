@@ -7,6 +7,7 @@ import { useTheme } from "next-themes";
 import { signOut } from "@/lib/auth-client";
 import { useBilling } from "@/hooks/useBilling";
 import { useTransactions } from "@/hooks/useTransactions";
+import BrandLogo from "@/components/BrandLogo";
 import UploadPDFModal from "./UploadPDFModal";
 import AddTransactionsModal from "./AddTransactionsModal";
 import { downloadExport } from "@/lib/csv-import";
@@ -179,19 +180,8 @@ export default function LeftSidebar({ session }: Props) {
       style={{ width: "220px", borderRight: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
     >
       {/* Logo */}
-      <div className="flex items-center gap-2.5 px-5 py-5">
-        <div
-          className="flex items-center justify-center shrink-0"
-          style={{ width: "32px", height: "32px", borderRadius: "8px", backgroundColor: "#36B76B" }}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5">
-            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-          </svg>
-        </div>
-        <span style={{ fontSize: "17px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.01em" }}>
-          Spendwise
-        </span>
+      <div className="px-5 py-5">
+        <BrandLogo />
       </div>
 
       {/* Nav groups */}

@@ -28,14 +28,16 @@ export async function DELETE(
     // Connect to MongoDB
     await connectDB();
 
-    // Delete from Better Auth 'user' collection using Mongoose model
-    const userResult = await BetterAuthUser.findByIdAndDelete(userId);
-
     // Native collection, not the model: Better Auth stores `userId` in
     // session/account as an ObjectId, and the model would cast the query to a
     // string that matches nothing — see authUserIdFilter.
-    const sessionResult = await BetterAuthSession.collection.deleteMany({ userId: authUserIdFilter(userId) });
     const accountResult = await BetterAuthAccount.collection.deleteMany({ userId: authUserIdFilter(userId) });
+    const sessionResult = await BetterAuthSession.collection.deleteMany({ userId: authUserIdFilter(userId) });
+
+    // The user goes last so a failure above can simply be retried. Deleting it
+    // first could strand its account row, and a stranded row blocks that person
+    // from ever signing in with Google again.
+    const userResult = await BetterAuthUser.findByIdAndDelete(userId);
 
     return NextResponse.json({
       success: true,
