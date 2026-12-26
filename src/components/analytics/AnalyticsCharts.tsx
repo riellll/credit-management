@@ -56,6 +56,22 @@ function flattenTxs(statements: StatementGroup[]): Tx[] {
   );
 }
 
+/**
+ * Calendar month identified by year *and* month, as a single sortable
+ * number (same scheme as `computeMonthlyTrends` in lib/transactions.ts).
+ * Using `Date.getMonth()` alone conflated two different Januaries into one
+ * bucket for any user with more than a year of statement history.
+ */
+function yearMonthKey(d: Date): number {
+  return d.getFullYear() * 12 + d.getMonth();
+}
+
+function formatYearMonth(key: number): string {
+  const year = Math.floor(key / 12);
+  const m = key - year * 12;
+  return `${MONTHS[m]} '${String(year).slice(-2)}`;
+}
+
 function buildDerivedData(allTxs: Tx[]) {
   const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount), 0);
   const bySource = spendByType(allTxs);
@@ -72,22 +88,30 @@ function buildDerivedData(allTxs: Tx[]) {
   }
   const categoryMap = Object.entries(catMap).sort((a, b) => b[1] - a[1]);
 
-  // Monthly spend, split by where it was spent from. There is no income
-  // series to compare against — Spendwise tracks outgoings only.
-  const card = new Array(12).fill(0);
-  const own = new Array(12).fill(0);
+  // Monthly spend, split by where it was spent from, bucketed by calendar
+  // month *and year* so two statements a year apart don't land in the same
+  // bar. Capped to the most recent 12 buckets that actually have data.
+  const byMonth = new Map<number, { card: number; own: number }>();
   for (const tx of allTxs) {
     if (!tx.date || !tx.amount) continue;
     const d = new Date(tx.date);
     if (isNaN(d.getTime())) continue;
-    const m = d.getMonth();
-    if (tx.type === "credit_card") card[m] += spendOf(tx.amount);
-    else own[m] += spendOf(tx.amount);
+    const key = yearMonthKey(d);
+    const bucket = byMonth.get(key) ?? { card: 0, own: 0 };
+    if (tx.type === "credit_card") bucket.card += spendOf(tx.amount);
+    else bucket.own += spendOf(tx.amount);
+    byMonth.set(key, bucket);
   }
-  const hasData = card.some((v) => v > 0) || own.some((v) => v > 0);
+  const recentKeys = [...byMonth.keys()].sort((a, b) => a - b).slice(-12);
+  const hasData = recentKeys.length > 0;
   const monthlyData = hasData
-    ? { card, own }
+    ? {
+        labels: recentKeys.map(formatYearMonth),
+        card: recentKeys.map((k) => byMonth.get(k)!.card),
+        own: recentKeys.map((k) => byMonth.get(k)!.own),
+      }
     : {
+        labels: MONTHS,
         card: [2100, 1900, 2300, 2000, 2500, 2100, 2400, 2300, 2000, 2200, 2600, 2800],
         own:  [1100, 1250, 980, 1400, 1150, 1320, 1050, 1480, 1230, 1100, 1390, 1210],
       };
@@ -210,13 +234,16 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
 
   const everyTx = useMemo(() => flattenTxs(statements), [statements]);
 
-  // Which months actually have transactions — drives the month selector options.
+  // Which calendar months (year + month) actually have transactions — drives
+  // the month selector options. Keyed the same way as buildDerivedData so
+  // "Jan" from one year is never offered or filtered together with "Jan"
+  // from another.
   const monthsWithData = useMemo(() => {
     const set = new Set<number>();
     for (const tx of everyTx) {
       if (!tx.date) continue;
       const d = new Date(tx.date);
-      if (!isNaN(d.getTime())) set.add(d.getMonth());
+      if (!isNaN(d.getTime())) set.add(yearMonthKey(d));
     }
     return [...set].sort((a, b) => a - b);
   }, [everyTx]);
@@ -227,7 +254,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
       if (month !== "all") {
         if (!tx.date) return false;
         const d = new Date(tx.date);
-        if (isNaN(d.getTime()) || d.getMonth() !== month) return false;
+        if (isNaN(d.getTime()) || yearMonthKey(d) !== month) return false;
       }
       return true;
     });
@@ -326,7 +353,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         >
           <option value="all">All months</option>
           {monthsWithData.map((m) => (
-            <option key={m} value={m}>{MONTHS[m]}</option>
+            <option key={m} value={m}>{formatYearMonth(m)}</option>
           ))}
         </select>
       </div>
@@ -412,11 +439,11 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           {/* Bars */}
           <div className="flex-1 flex flex-col">
             <div className="flex items-end justify-between" style={{ height: `${chartH}px`, gap: "4px" }}>
-              {MONTHS.map((month, i) => {
+              {monthlyData.labels.map((label, i) => {
                 const cardH = Math.max(3, (monthlyData.card[i] / maxMonthly) * chartH);
                 const ownH = Math.max(3, (monthlyData.own[i] / maxMonthly) * chartH);
                 return (
-                  <div key={month} className="flex-1 flex items-end justify-center gap-[2px]">
+                  <div key={`${label}-${i}`} className="flex-1 flex items-end justify-center gap-[2px]">
                     <div
                       style={{
                         width: "10px", height: `${cardH}px`,
@@ -424,7 +451,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.2 + i * 0.05}s both`,
                       }}
-                      title={`${month} credit card: ${fmt(monthlyData.card[i])}`}
+                      title={`${label} credit card: ${fmt(monthlyData.card[i])}`}
                     />
                     <div
                       style={{
@@ -433,16 +460,16 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.25 + i * 0.05}s both`,
                       }}
-                      title={`${month} wallet & cash: ${fmt(monthlyData.own[i])}`}
+                      title={`${label} wallet & cash: ${fmt(monthlyData.own[i])}`}
                     />
                   </div>
                 );
               })}
             </div>
             <div className="flex justify-between pt-2">
-              {MONTHS.map((m) => (
-                <div key={m} className="flex-1 flex justify-center">
-                  <span style={{ fontSize: "10px", color: "var(--text-tertiary)" }}>{m}</span>
+              {monthlyData.labels.map((label, i) => (
+                <div key={`${label}-${i}`} className="flex-1 flex justify-center">
+                  <span style={{ fontSize: "10px", color: "var(--text-tertiary)" }}>{label}</span>
                 </div>
               ))}
             </div>
