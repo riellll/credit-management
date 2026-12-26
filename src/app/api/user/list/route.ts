@@ -16,7 +16,9 @@ export async function GET() {
     // Get all users from Better Auth's user collection using Mongoose model
     const users = await BetterAuthUser.find({}).select('_id email name isOnboarded displayName').lean();
 
-    return NextResponse.json(users);
+    return NextResponse.json(users, {
+      headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' },
+    });
   } catch (error) {
     console.error('Error listing users:', error);
     return NextResponse.json(

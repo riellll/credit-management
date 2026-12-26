@@ -32,12 +32,15 @@ export async function GET() {
       );
     }
 
-    return NextResponse.json({
-      isOnboarded: user.isOnboarded || false,
-      displayName: user.displayName || user.name,
-      company: user.company,
-      phone: user.phone,
-    });
+    return NextResponse.json(
+      {
+        isOnboarded: user.isOnboarded || false,
+        displayName: user.displayName || user.name,
+        company: user.company,
+        phone: user.phone,
+      },
+      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+    );
   } catch (error) {
     console.error('Error fetching user status:', error);
     return NextResponse.json(
