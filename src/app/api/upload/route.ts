@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractText, parseTransactions } from '@/services/pdf.service';
+import { consumeUploadQuota } from '@/services/usage.service';
 import { requireSession } from '@/lib/authz';
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -9,6 +10,21 @@ export async function POST(request: NextRequest) {
     const authz = await requireSession();
     if (!authz.ok) {
       return NextResponse.json({ error: authz.message }, { status: authz.status });
+    }
+
+    // Before the body is read, so a refused request costs no parsing time.
+    const quota = await consumeUploadQuota(authz.session.user.id);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        { error: quota.message },
+        {
+          status: 429,
+          headers: {
+            'Cache-Control': 'no-store, no-cache, must-revalidate',
+            'Retry-After': String(quota.retryAfterSeconds),
+          },
+        }
+      );
     }
 
     const formData = await request.formData();
