@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { authClient, signIn, useSession } from "@/lib/auth-client";
 import BrandPanel from "./BrandPanel";
 
+const OFFLINE_MESSAGE = "Could not connect. Check your internet connection and try again.";
+
 type Props = {
   /** Whether this deployment offers a demo sandbox. */
   demoAvailable: boolean;
@@ -22,26 +24,37 @@ export default function LoginForm({ demoAvailable }: Props) {
   const [startingDemo, setStartingDemo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The auth client returns server errors but throws when the request never
+  // gets through, so both handlers need the catch as well as the error check.
   const handleGoogleSignIn = async () => {
     setError(null);
-    const { error: signInError } = await signIn.social({
-      provider: "google",
-      callbackURL: "/",
-    });
-    if (signInError) setError("Could not reach Google sign-in. Please try again.");
+    try {
+      const { error: signInError } = await signIn.social({
+        provider: "google",
+        callbackURL: "/",
+      });
+      if (signInError) setError("Could not reach Google sign-in. Please try again.");
+    } catch {
+      setError(OFFLINE_MESSAGE);
+    }
   };
 
   const handleDemo = async () => {
     setStartingDemo(true);
     setError(null);
 
-    const { error: demoError } = await authClient.signIn.anonymous();
-
-    if (demoError) {
+    try {
+      const { error: demoError } = await authClient.signIn.anonymous();
+      if (demoError) {
+        setStartingDemo(false);
+        setError(
+          "The demo is at capacity right now. Try again in a few minutes, or sign in with Google."
+        );
+        return;
+      }
+    } catch {
       setStartingDemo(false);
-      setError(
-        "The demo is at capacity right now. Try again in a few minutes, or sign in with Google."
-      );
+      setError(OFFLINE_MESSAGE);
       return;
     }
 
