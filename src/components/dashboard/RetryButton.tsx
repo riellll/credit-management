@@ -27,7 +27,8 @@ export default function RetryButton({ onRetry, retrying, headingRef }: RetryProp
     if (!isSuccess || !heading || (focused !== button && focused !== document.body)) return;
     // After a tap that focused nothing, as on iPhones, browsers outline it too.
     heading.style.outline = byKeyboard ? "" : "none";
-    heading.focus();
+    // With a mouse or a finger, stay where the page was scrolled to.
+    heading.focus({ preventScroll: !byKeyboard });
   };
 
   // Not `disabled` while working: that would drop keyboard focus.

@@ -23,7 +23,7 @@ export default function Home() {
 
   return (
     <>
-      <main className="flex-1 overflow-y-auto">
+      <main className="flex-1 overflow-y-auto has-data-refresh-failed:scroll-pt-32">
         <div className="max-w-[860px] mx-auto px-6 py-6 pb-24">
           <DashboardHeader headingRef={headingRef} />
           <RefreshErrorNotice refreshFailed={refreshFailed} onRetry={refetch} retrying={isFetching} headingRef={headingRef} />

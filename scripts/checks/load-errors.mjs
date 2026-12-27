@@ -66,7 +66,13 @@ const spareWidth = (page) =>
     return document.activeElement.getBoundingClientRect().width - range.getBoundingClientRect().width;
   });
 /** The notice for a failed refresh. */
-const noticeOn = (page) => page.locator("main").getByRole("status").filter({ hasText: "This list may be out of date. We couldn't refresh it." });
+const noticeOn = (page) => page.locator("main").getByRole("status").filter({ hasText: "Your transactions may be out of date. We couldn't refresh them." });
+/** Whether nothing covers or hides the middle of an element. */
+const inView = (locator) =>
+  locator.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  });
 const looksEmpty = (page) =>
   page.evaluate((pattern) => document.body.innerText.match(new RegExp(pattern, "gi")), LOOKS_EMPTY);
 
@@ -217,6 +223,8 @@ async function failedRefresh(context, path) {
   check(`${path}: a failed refresh is stated`, await settled(notice.waitFor({ timeout: 5000 })));
 
   await page.getByRole("button", { name: "Close", exact: true }).last().click();
+  await page.locator("main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  check(`${path}: the notice stays in view at the bottom of the page`, await inView(notice));
   const retry = page.locator("main").getByRole("button", { name: /^Try/ });
   await page.evaluate(() => {
     window.noticeGone = false;
@@ -239,6 +247,42 @@ async function failedRefresh(context, path) {
   if (path === "/transactions") await page.getByPlaceholder("Search transactions...").fill(added);
   if (path === "/reports") await page.locator('main [role="button"]', { hasText: date }).first().click();
   check(`${path}: then the new transaction is listed`, await settled(page.locator("main").getByText(added, { exact: true }).first().waitFor({ timeout: 5000 })));
+  await page.close();
+}
+
+/** A row deleted far down the page: the notice must be seen from there. */
+async function failedRefreshAfterDelete(context) {
+  const page = await newPage(context);
+  const api = await control(page, "ok");
+  await open(page, "/transactions");
+  await rowsOn(page, "/transactions").waitFor();
+  api.mode = "fail";
+  await page.getByTitle("Delete transaction").nth(20).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const notice = noticeOn(page);
+  await notice.waitFor();
+  await page.getByText("Delete transaction?").waitFor({ state: "hidden" });
+  const scroll = () => page.locator("main").evaluate((el) => el.scrollTop);
+  const before = await scroll();
+  check("After a delete far down the page, the notice is in view", before > 100 && (await inView(notice)), `scrolled ${before}px`);
+
+  // Going back up by keyboard, the notice must not cover the focused button.
+  await page.getByTitle("Delete transaction").nth(20).focus();
+  let covered = 0;
+  for (let i = 0; i < 18; i++) {
+    await page.keyboard.press("Shift+Tab");
+    if (!(await inView(page.locator(":focus")))) covered++;
+  }
+  check("The notice does not cover what the keyboard reaches", !covered, `${covered} of 18 covered`);
+
+  api.mode = "ok";
+  await page.locator("main").evaluate((el, top) => el.scrollTo(0, top), before);
+  // Not `click()`, which scrolls the page first even when the button is in view.
+  const { x, y } = await page.locator("main").getByRole("button", { name: "Try again" }).boundingBox();
+  await page.mouse.click(x + 10, y + 10);
+  await notice.waitFor({ state: "hidden" });
+  const after = await scroll();
+  check("Try again there by mouse does not jump to the top of the page", Math.abs(after - before) < 150, `from ${before}px to ${after}px`);
   await page.close();
 }
 
@@ -452,6 +496,7 @@ try {
     touchHints(state, true).then(() => reconnect(context)),
     touchHints(state, false),
     tables(context).then(() => pressWhileRetrying(context)),
+    failedRefreshAfterDelete(context),
     mouseAndKeyboardHints(context).then(() => pointerRetry(context, "mouse", (button) => button.click())),
   ]);
   for (const o of outcomes) if (o.status === "rejected") check("The check ran to the end", false, String(o.reason?.message ?? o.reason).split("\n")[0]);

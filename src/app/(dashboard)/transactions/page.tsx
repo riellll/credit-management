@@ -111,7 +111,7 @@ export default function TransactionsPage() {
         }
       `}</style>
 
-      <main className="flex-1 overflow-y-auto">
+      <main className="flex-1 overflow-y-auto has-data-refresh-failed:scroll-pt-32">
         <div className="max-w-[900px] mx-auto px-6 py-6 pb-24">
 
           {/* Header */}
