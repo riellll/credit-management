@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
+import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
 import { spendOf, spendByType, statementTypeLabel, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
 
 type Tx = {
@@ -32,7 +33,7 @@ export default function TransactionsPage() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
   const userId = session?.user?.id;
-  const { data: savedTransactions = [], isLoading: loading } = useTransactions();
+  const { data: savedTransactions = [], loading, loadFailed, isFetching, refetch } = useTransactions();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | StatementType>("all");
   const [page, setPage] = useState(1);
@@ -117,10 +118,14 @@ export default function TransactionsPage() {
               Transactions
             </h1>
             <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-              {loading ? "Loading..." : `${allTxs.length} total transactions across ${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""}`}
+              {loadFailed ? "Your statements are unavailable right now" : loading ? "Loading..." : `${allTxs.length} total transactions across ${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""}`}
             </p>
           </div>
 
+          {loadFailed ? (
+            <LoadErrorPanel onRetry={refetch} retrying={isFetching} />
+          ) : (
+          <>
           {/* Summary cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
             {[
@@ -193,12 +198,14 @@ export default function TransactionsPage() {
             </div>
 
             {/* Result count */}
-            <span
-              className="px-2 py-1 rounded"
-              style={{ fontSize: "11px", fontWeight: 500, color: "#36B76B", backgroundColor: "rgba(54,183,107,0.1)", whiteSpace: "nowrap" }}
-            >
-              {filtered.length} results
-            </span>
+            {!loading && (
+              <span
+                className="px-2 py-1 rounded"
+                style={{ fontSize: "11px", fontWeight: 500, color: "#36B76B", backgroundColor: "rgba(54,183,107,0.1)", whiteSpace: "nowrap" }}
+              >
+                {filtered.length} results
+              </span>
+            )}
           </div>
 
           {/* Table */}
@@ -376,6 +383,8 @@ export default function TransactionsPage() {
                 </button>
               </div>
             </div>
+          )}
+          </>
           )}
         </div>
       </main>

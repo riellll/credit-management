@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
+import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
 import { totalSpend, spendByType, spendOf } from "@/lib/transactions";
 import { buildExportCsv, downloadCsv } from "@/lib/csv-import";
 
@@ -13,7 +14,7 @@ export default function ReportsPage() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
   const userId = session?.user?.id;
-  const { data: savedTransactions = [], isLoading: loading } = useTransactions();
+  const { data: savedTransactions = [], loading, loadFailed, isFetching, refetch } = useTransactions();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SavedTransaction | null>(null);
 
@@ -90,7 +91,7 @@ export default function ReportsPage() {
                 Reports
               </h1>
               <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-                {loading ? "Loading..." : `${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""} · ${allTxs.length} total transactions`}
+                {loadFailed ? "Your statements are unavailable right now" : loading ? "Loading..." : `${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""} · ${allTxs.length} total transactions`}
               </p>
             </div>
             {!loading && savedTransactions.length > 0 && (
@@ -111,6 +112,10 @@ export default function ReportsPage() {
             )}
           </div>
 
+          {loadFailed ? (
+            <LoadErrorPanel onRetry={refetch} retrying={isFetching} />
+          ) : (
+          <>
           {/* Grand summary cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
             {[
@@ -332,6 +337,8 @@ export default function ReportsPage() {
                 );
               })}
             </div>
+          )}
+          </>
           )}
         </div>
       </main>
