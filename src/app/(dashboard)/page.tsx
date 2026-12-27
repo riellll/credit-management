@@ -1,6 +1,5 @@
 "use client";
 
-import { useSession } from "@/lib/auth-client";
 import { useTransactions } from "@/hooks/useTransactions";
 import DashboardHeader from "@/components/dashboard/DashboardHeader";
 import MetricGrid from "@/components/dashboard/MetricGrid";
@@ -10,7 +9,6 @@ import TransactionTable from "@/components/dashboard/TransactionTable";
 import { spendOf, spendByType, computeMonthlyTrends } from "@/lib/transactions";
 
 export default function Home() {
-  const { data: session } = useSession();
   const { data: savedTransactions = [], isFetching: fetchingTransactions } = useTransactions();
 
   const allTxs = savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type })));
@@ -22,8 +20,8 @@ export default function Home() {
   return (
     <>
       <main className="flex-1 overflow-y-auto">
-        <div className="max-w-[860px] mx-auto px-6 py-6">
-          <DashboardHeader session={session ?? { user: undefined }} />
+        <div className="max-w-[860px] mx-auto px-6 py-6 max-lg:pb-24">
+          <DashboardHeader />
           <MetricGrid totalSpend={totalSpend} bySource={bySource} txCount={txCount} trends={trends} />
           <ActivityChart savedTransactions={savedTransactions} />
           <PerformanceRow totalSpend={totalSpend} bySource={bySource} />

@@ -59,10 +59,21 @@ export function demoMaxActiveUsers(): number {
  *
  * The per-sandbox limit alone is not a spend cap: someone who can create N
  * sandboxes gets N times that allowance. This is the number that actually
- * bounds the Anthropic bill.
+ * bounds the Anthropic bill. With DEMO_AI_PROVIDER=gemini there is no bill,
+ * but keep it at or below the Gemini key's daily request limit so visitors
+ * hear "used up for today" from us rather than "busy" from Google.
  */
 export function demoGlobalChatDailyCap(): number {
   return intFromEnv(process.env.DEMO_GLOBAL_CHAT_DAILY_CAP, 300, 0);
+}
+
+/**
+ * Which model answers demo sandboxes: 'gemini' (needs GEMINI_API_KEY) or
+ * 'claude'. Anything else means Claude, so the switch is opt-in and an unset
+ * or mistyped value changes nothing. Real accounts are always on Claude.
+ */
+export function demoChatProvider(): 'claude' | 'gemini' {
+  return process.env.DEMO_AI_PROVIDER?.trim().toLowerCase() === 'gemini' ? 'gemini' : 'claude';
 }
 
 /** The single ChatUsage key every demo sandbox increments in common. */

@@ -112,8 +112,8 @@ function extractTransactionsText(fullText: string): string {
   const txIdx = text.search(/\bTransactions\b/i);
   if (txIdx >= 0) text = text.slice(txIdx);
   // Card rows extract as description+amount+date+postdate with no separators:
-  // "BILL PAYMENT- 6,830.60" + "9 Feb" + "10 Feb" arrives as
-  // "BILL PAYMENT- 6,830.609 Feb10 Feb". Split the amount from the day that
+  // "BILL PAYMENT- 1,234.50" + "9 Feb" + "10 Feb" arrives as
+  // "BILL PAYMENT- 1,234.509 Feb10 Feb". Split the amount from the day that
   // follows it, or findDateTokens sees no word boundary before the 9, misses
   // the transaction date entirely, and falls back to the posting date — while
   // the orphaned day stays glued to the description.
@@ -288,11 +288,11 @@ function classifyRow(
  *
  * Each transaction is two lines:
  *
- *   6 Jul 2026 Purchased 844CA845B39C -PHP 849.50 PHP 19.72
+ *   6 Jul 2026 Purchased A1B2C3D4E5F6 -PHP 120.50 PHP 980.25
  *   10:16:15 AM Pay with PayMaya Wallet QR On Us
  *
  * Three things break the card parser here. Amounts are `PHP`-prefixed with the
- * sign *outside* the number (`-PHP 849.50`), so the generic matcher reads them
+ * sign *outside* the number (`-PHP 120.50`), so the generic matcher reads them
  * as positive. Every row carries a second amount — the running balance — and
  * the card parser takes the last amount on a line, which is always that
  * balance rather than the transaction. And because the detail sits on its own
@@ -303,9 +303,9 @@ function classifyRow(
  * not track.
  */
 const WALLET_DATE = new RegExp(`^\\d{1,2}\\s+(?:${MON})\\s+\\d{4}$`, 'i');
-/** "Purchased844CA845B39C" — kind and reference ID run together. */
+/** "PurchasedA1B2C3D4E5F6" — kind and reference ID run together. */
 const WALLET_KIND_REF = /^(.+?)\s*([0-9A-F]{8,})$/;
-/** "-PHP 849.50PHP 19.72" — the transaction amount, then the running balance. */
+/** "-PHP 120.50PHP 980.25" — the transaction amount, then the running balance. */
 const WALLET_AMOUNTS = /^(-?)PHP\s?([\d,]+\.\d{2})PHP\s?[\d,]+\.\d{2}$/;
 /** "Pay with PayMaya Wallet Bills Pay10:31:06 AM" — detail then timestamp. */
 const WALLET_DETAIL = /^(.+?)\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)$/i;

@@ -4,6 +4,7 @@ import { headers } from 'next/headers';
 import { requireSession } from '@/lib/authz';
 import { createTransactions, getTransactionsByUser, deleteStatement, deleteTransaction } from '@/services/transaction.service';
 import { isStatementType, STATEMENT_TYPES } from '@/lib/transactions';
+import { MAX_IMPORT_ROWS, rowProblems } from '@/lib/import-rows';
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,6 +20,26 @@ export async function POST(request: NextRequest) {
 
     if (!transactions || !Array.isArray(transactions)) {
       return NextResponse.json({ error: 'Invalid transactions data' }, { status: 400 });
+    }
+
+    if (transactions.length === 0 || transactions.length > MAX_IMPORT_ROWS) {
+      return NextResponse.json(
+        { error: `Send between 1 and ${MAX_IMPORT_ROWS} transactions at a time` },
+        { status: 400 }
+      );
+    }
+
+    // Every cell is editable in the review table, so rows are user input.
+    // Reject a bad row outright: createTransactions would otherwise store a
+    // missing date as today and a missing amount as ₱0.
+    for (let i = 0; i < transactions.length; i++) {
+      const problems = rowProblems(transactions[i] ?? {});
+      if (problems.length) {
+        return NextResponse.json(
+          { error: `Row ${i + 1}: invalid ${problems.join(', ')}` },
+          { status: 400 }
+        );
+      }
     }
 
     // The source decides which account the spending is filed under, so an
@@ -54,7 +75,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Error saving transaction:', error);
     return NextResponse.json(
-      { error: 'Failed to save transaction', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to save transaction' },
       { status: 500 }
     );
   }
@@ -84,7 +105,7 @@ export async function DELETE(request: NextRequest) {
   } catch (error) {
     console.error('Error deleting transaction:', error);
     return NextResponse.json(
-      { error: 'Failed to delete', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to delete' },
       { status: 500 }
     );
   }
@@ -110,7 +131,7 @@ export async function GET() {
   } catch (error) {
     console.error('Error fetching transactions:', error);
     return NextResponse.json(
-      { error: 'Failed to fetch transactions', details: error instanceof Error ? error.message : 'Unknown error' },
+      { error: 'Failed to fetch transactions' },
       { status: 500 }
     );
   }

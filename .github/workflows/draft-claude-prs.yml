@@ -4,9 +4,8 @@
 # Those PRs are opened under the repo owner's own GitHub account, so on the PR
 # list they are indistinguishable from hand-written work — and they are written
 # in a sandbox with no database, so a green check does not mean the fix was
-# verified against real data. A draft cannot be merged by accident, and
-# claude-review.yml skips drafts, so the automated review runs once, when
-# someone clicks "Ready for review".
+# verified against real data. A draft cannot be merged by accident, which leaves
+# time to run /review on it in Claude Code first.
 #
 # The routine is asked to open drafts itself; this is the backstop for when it
 # doesn't. It fires only on open/reopen, never on ready_for_review, so it
@@ -39,4 +38,4 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           gh pr ready --undo "$PR" --repo "$REPO"
-          gh pr comment "$PR" --repo "$REPO" --body "Converted to a draft because it was opened by Claude from a \`claude/\` branch. Read it, then click **Ready for review** to run the automated review and allow merging."
+          gh pr comment "$PR" --repo "$REPO" --body "Converted to a draft because it was opened by Claude from a \`claude/\` branch. Run \`/review\` on it in Claude Code, then click **Ready for review** to allow merging."

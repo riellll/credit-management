@@ -37,6 +37,10 @@ DEMO_MODE_ENABLED=          # "true" enables public demo sandboxes; anything els
 DEMO_TTL_HOURS=             # How long a sandbox lives before cleanup can delete it (default 24)
 DEMO_MAX_ACTIVE_USERS=      # Ceiling on concurrent sandboxes (default 200)
 DEMO_GLOBAL_CHAT_DAILY_CAP= # Total AI messages ALL demo sandboxes share per day (default 300)
+FREE_GLOBAL_CHAT_DAILY_CAP= # Total AI messages ALL free accounts share per day (default 200; 0 turns free chat off; Pro is exempt)
+DEMO_AI_PROVIDER=           # "gemini" answers demo chat with Gemini; anything else (default) uses Claude
+GEMINI_API_KEY=             # Gemini API key, needed only when DEMO_AI_PROVIDER=gemini
+GEMINI_MODEL=               # Optional override, default gemini-3.5-flash-lite
 ```
 
 ## Architecture
@@ -91,13 +95,15 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `verify-billing-refresh.mjs` | Regression test for the stale-plan cache bug |
 | `verify-demo-mode.mjs` | Walks the whole demo sandbox flow — 18 checks, no session needed |
 | `expire-demo-sandboxes.mjs` | Back-dates every sandbox so the cleanup cron has something to sweep |
-| `verify-upload-flow.mjs` | Regression suite for PDF imports — 28 checks against five real statements |
+| `verify-upload-flow.mjs` | Regression suite for PDF imports — 28 checks against five real statements, listed in a gitignored `scripts/upload-cases.local.json` (shape: `upload-cases.example.json`) |
+| `verify-csv-import.mjs` | Regression suite for CSV import and export — 44 checks, runs in a demo account, no session needed |
 | `migrate-to-spending-model.mjs` | One-off: `debit`→`wallet`, positive amounts, backfills `fingerprint` |
 | `rebuild-fingerprints.mjs` | Recomputes every fingerprint — run after changing `buildFingerprint()` |
+| `fix-duplicate-accounts.mjs` | Removes leftover duplicate login records and adds the unique index that blocks new ones — run once per database (`--db <name>`) |
 | `cleanup-auth.ts` | Wipes the auth collections so the Google onboarding flow can be retried |
 | `fix-user-indexes.ts` | Drops the stray `id_1` index on the `user` collection |
 
-Both migration scripts take `--apply`; without it they report what they would do and write nothing.
+Both migration scripts and `fix-duplicate-accounts.mjs` take `--apply`; without it they report what they would do and write nothing.
 
 Google blocks sign-in from automation-controlled browsers, so **never try to drive the OAuth flow from Playwright** — seed a session with `seed-test-session.mjs` instead. PayMongo likewise can't reach `localhost`, so payments need `simulate-paymongo-webhook.mjs` to confirm.
 
@@ -115,7 +121,9 @@ Public, throwaway sandboxes so the app can be shown to people who have no accoun
 
 **Demo is a third `PlanId`, never a fake payment.** `getUserPlan` and `getBillingStatus` short-circuit on `isDemo` *before* querying `Payment`. Do not grant demo access by inserting a `status: 'paid'` row — that collection has a second reader, `claimDueRenewalReminders`, which would email a renewal notice to a throwaway address and count revenue nobody paid.
 
-**The per-sandbox AI limit is not a spend cap.** Sandbox creation is public, so N sandboxes buy N × the per-user allowance. The actual bound is the shared counter in `consumeChatQuota` keyed `__demo_global__`, capped by `DEMO_GLOBAL_CHAT_DAILY_CAP`.
+**The per-sandbox AI limit is not a spend cap.** Sandbox creation is public, so N sandboxes buy N × the per-user allowance. The actual bound is the shared counter in `consumeChatQuota` keyed `__demo_global__`, capped by `DEMO_GLOBAL_CHAT_DAILY_CAP`. Free accounts have the same problem — N Google accounts buy N allowances, all on the paid Claude API — so they share a second counter, `__free_global__`, capped by `FREE_GLOBAL_CHAT_DAILY_CAP` (default 200, sized to a ~$30/month Anthropic spend limit). **Pro is deliberately outside that pool**, so a paying customer never loses the assistant because someone farmed free accounts; the refusal message offers Pro for that reason. Keep the cap sized to the Anthropic Console spend limit: that limit is the hard backstop, this cap stops one bad day from spending the whole month's budget.
+
+**Demo chat can run on Gemini; real accounts never do.** `chatProviderFor()` in [src/services/chat/index.ts](src/services/chat/index.ts) picks the model from the plan read out of the database — never from the request — so `/api/chat` answers demo sandboxes with Gemini when `DEMO_AI_PROVIDER=gemini` and everyone else with Claude. The Gemini key is meant to be free-tier, where Google may train on prompts, which is why real statements must never reach it and why the chat panel shows demo visitors a notice (it asks `GET /api/chat` which provider applies). When Gemini's project-wide free quota runs out, demo chat answers "busy" and **does not fall back to Claude** — a fallback would quietly put the demo back on the paid bill. Each provider lives in its own adapter (`claude.ts`, `gemini.ts`) and emits the same `text` / `proposal` events, so the panel doesn't know which model answered; the system prompt and `propose_transaction` schema are shared in `prompt.ts`.
 
 **Sandbox fields live on the user document** (`isDemo`, `demoExpiresAt`, plus the plugin's `isAnonymous`), stamped by `databaseHooks.user.create.before` in [src/lib/auth.ts](src/lib/auth.ts). Note the `after` hook keys off `isAnonymous`, **not** `isDemo` — the field added by the before-hook does not survive into the after-hook's argument, and checking it there silently skips seeding and leaves every sandbox with an empty dashboard.
 
@@ -145,11 +153,11 @@ When querying users outside the auth library, use `BetterAuthUser` (which wraps 
 | `wallet` | E-money balance (Maya Wallet, GCash) |
 | `cash` | Physical cash |
 
-It is **not** a direction flag. The previous model stored `credit_card \| debit \| cash` and derived debit/credit from a sign flip in `signedFlow()`; that read a card bill payment as ₱6,830 of *income*. Both the flip and the `debit` value are gone — `debit` names the instrument (a debit card reaches a wallet or bank balance), not the source. A bank/savings statement (Maya Bank, BPI) is a fourth source and wants its own value rather than being folded into `wallet`.
+It is **not** a direction flag. The previous model stored `credit_card \| debit \| cash` and derived debit/credit from a sign flip in `signedFlow()`; that read a card bill payment as *income*. Both the flip and the `debit` value are gone — `debit` names the instrument (a debit card reaches a wallet or bank balance), not the source. A bank/savings statement (Maya Bank, BPI) is a fourth source and wants its own value rather than being folded into `wallet`.
 
 **Bill payments and refunds are not imported.** `classifyRow()` in [src/services/pdf.service.ts](src/services/pdf.service.ts) drops them and returns them in `skipped` for the upload modal to show. Paying a card moves money between the user's own accounts: the purchase rows already recorded the spending, so importing the payment counts the same pesos twice — once at the swipe, again at settlement, usually in a different month. Any negative row on a card statement is treated the same way, whatever it calls itself.
 
-**Duplicate imports are blocked by `fingerprint`** — `sha256(date|amount|description|occurrence)`, under a unique index on `{ user_id, fingerprint }`. Re-uploading a statement regenerates identical fingerprints and the rows are rejected; `insertMany({ ordered: false })` lets the non-duplicate rows through, and the count comes back as `duplicates`. The occurrence counter keeps genuinely repeated same-day charges distinct. **`fingerprint` is required and feeds a unique index**, so any row written outside `transaction.service.ts` must build one — legacy rows without it read as `null` and collide.
+**Duplicate imports are blocked by `fingerprint`** — `sha256(date|amount|source|occurrence)` (see `buildFingerprint()` — the description is deliberately left out, so an edited description still matches), under a unique index on `{ user_id, fingerprint }`. Re-uploading a statement regenerates identical fingerprints and the rows are rejected; `insertMany({ ordered: false })` lets the non-duplicate rows through, and the count comes back as `duplicates`. The occurrence counter keeps genuinely repeated same-day charges distinct. **`fingerprint` is required and feeds a unique index**, so any row written outside `transaction.service.ts` must build one — legacy rows without it read as `null` and collide.
 
 Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
 
@@ -157,21 +165,37 @@ Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
 
 `POST /api/upload` accepts a multipart form upload, extracts text via `pdf-parse`, and runs regex patterns to identify transaction rows. It returns `{ transactions, statementType, skipped }` and saves nothing; `POST /api/transactions` persists.
 
+**PDF uploads are limited per account per day** by `consumeUploadQuota()` in [src/services/usage.service.ts](src/services/usage.service.ts): 50 for Free and Pro, 10 for demo accounts, reset at midnight UTC. It runs before the body is read, and failed uploads count too, so a loop of broken files is not free. The count is a `ChatUsage` row with the period `upload-day:YYYY-MM-DD`, separate from the AI message counts. CSV import never reaches this route.
+
 `detectStatementType()` guesses the source from card-only keywords first, then wallet, then cash, defaulting to `wallet`. It is **only a guess**, so the upload modal shows a **Spent From** dropdown to correct it before saving. The older rule also matched "billing date" and "statement of account", which claimed `credit_card` for almost any PDF.
 
 **The two Maya formats need two parsers.** `looksLikeWalletStatement()` dispatches to `parseWalletStatement()`; everything else goes through the block parser. Do not try to merge them — three things in the wallet layout break the card reader outright:
 
 | Wallet layout | What it breaks |
 |---|---|
-| `-PHP 849.50` — sign *outside* the number | Generic matcher reads it as positive |
+| `-PHP 120.50` — sign *outside* the number | Generic matcher reads it as positive |
 | A second amount per row (running balance) | Card parser takes the **last** amount, so every row became its balance |
 | Detail on its own line below the row | Block buffering paired each row with the **previous** row's text |
 
-Together these turned a ₱23,854.73 statement into ₱53,177.49 of invented spending, with both deposits imported as purchases.
+Together these turned one wallet statement into more than double its real outgoing total, with both deposits imported as purchases.
 
-In the wallet format the sign *is* the classification: negative is outgoing (spending), positive is money received and gets skipped with reason `incoming`. Both parsers reconcile exactly against the statement's own totals — the card against its Purchases line (₱4,703.51), the wallet against Total outgoing (₱23,854.73). **Use those totals as the regression check** when touching either parser.
+In the wallet format the sign *is* the classification: negative is outgoing (spending), positive is money received and gets skipped with reason `incoming`. Both parsers reconcile exactly against the statement's own totals — the card against its Purchases line, the wallet against Total outgoing. **Use those totals as the regression check** when touching either parser; `scripts/verify-upload-flow.mjs` asserts them for the statements listed in your local `upload-cases.local.json`.
 
 Statement furniture is skipped by `NOISE_LINE` before blocks are built. The section header (`Transactions`) and the billing-range line beneath it carry no amount, so without this they merge into the first transaction on **every page** — gluing `Transactions to` onto the merchant name and handing the row the range's start date. That filed a 25 Feb charge on 28 Jan.
+
+### CSV Import
+
+The upload modal takes a CSV as well as a PDF. A CSV is read **in the browser** by [src/lib/csv-import.ts](src/lib/csv-import.ts) — no server extraction step — and lands in the same review table as a PDF, then saves through the same `POST /api/transactions`.
+
+Files come from two places, so columns are detected rather than fixed: our template (`Date, Description, Amount`, downloadable from the upload guide) or a bank/e-wallet export. Detection matches header names first, looking past preamble lines above the header, then falls back to guessing from cell contents; anything still unknown opens a column picker. Money received is left out like it is for PDFs — via a mapped Money in / Credit column, or, in a single signed Amount column, whichever sign is in the minority (the review screen lets the user flip it). Slashed dates default to month-first unless a value over 12 settles it; when ambiguous the user can switch.
+
+**Export and import share one format** — `Date, Description, Amount, Spent From, Statement` (`buildExportCsv()`), used by every Export button and the upload guide's "Export my data". The point is the round trip: export, add rows in a spreadsheet, import it back, and only the new rows are saved. That depends on two things:
+- **Each row keeps its own Spent From.** A statement has a single `type`, so the modal saves one statement per source. Do not collapse a CSV to the dropdown's source: the source is part of `fingerprint`, and re-importing a mixed export under one source would miss every duplicate and count each card and cash row twice. The dropdown only fills rows whose Spent From is blank or unrecognised.
+- **Import never updates.** Duplicates are matched on date, amount, source and occurrence — not description — so an edited description on an existing row is skipped as a duplicate, not saved as a change.
+
+Descriptions that a spreadsheet would run as a formula (`=`, `+`, `-`, `@`) are exported with a leading `'` and stripped again on import.
+
+**Every cell of the review table is editable, so `POST /api/transactions` treats rows as user input.** It rejects the whole request if any row lacks a valid `YYYY-MM-DD` date, a description, or an amount above zero, using `rowProblems()` from [src/lib/import-rows.ts](src/lib/import-rows.ts) — the same function the table uses to block Save. Previously the route trusted parser output and stored a missing date as *today* and a missing amount as ₱0.
 
 ### Dashboard UI & Routing
 
@@ -186,7 +210,9 @@ All authenticated pages live under the `(dashboard)` route group:
 
 [src/app/(dashboard)/layout.tsx](src/app/(dashboard)/layout.tsx) handles session loading, unauthenticated redirect, and renders `LeftSidebar` for all four pages.
 
-`LeftSidebar` uses `usePathname()` + Next.js `<Link>` for URL-driven active states. The **Tools** section opens `UploadPDFModal` (Upload PDF) or triggers a client-side CSV export (Export Data). The **Latest Access** section is fetched live from `/api/transactions` and shows the 3 most recently uploaded statements.
+`LeftSidebar` uses `usePathname()` + Next.js `<Link>` for URL-driven active states. The **Tools** section opens `UploadPDFModal` (Upload PDF / CSV — the dashboard header's Upload button opens the same modal) or triggers a client-side CSV export (Export Data). The **Latest Access** section is fetched live from `/api/transactions` and shows the 3 most recently uploaded statements.
+
+**Below 1024px (`lg`) the same `LeftSidebar` slides in** over a dimmed page, opened from the top bar in the layout, which holds the open state. Everything except the menu is `inert` while it is open, so anything new added to the layout has to go inside one of those wrappers. The sidebar's two modals are rendered outside its `<aside>`, or they would be hidden along with it. Pages must fit 375px with no sideways scroll, and end with `max-lg:pb-24` so the floating chat button never covers the last row; `scripts/checks/mobile-menu.mjs` covers all of this.
 
 The dashboard's trend badges come from `computeMonthlyTrends()` in [src/lib/transactions.ts](src/lib/transactions.ts), which compares the two most recent months **present in the transaction dates** rather than the wall-clock month — statements are usually uploaded well after the period they cover. With fewer than two distinct months it returns `null` and the card reads "Not enough history yet"; that empty state is deliberate, not a failure to load. These badges were hardcoded percentages until [#33](https://github.com/riellll/credit-management/pull/33).
 

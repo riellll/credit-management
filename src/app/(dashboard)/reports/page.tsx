@@ -6,6 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
 import { totalSpend, spendByType, spendOf } from "@/lib/transactions";
+import { buildExportCsv, downloadCsv } from "@/lib/csv-import";
 
 export default function ReportsPage() {
   const router = useRouter();
@@ -35,23 +36,11 @@ export default function ReportsPage() {
   const fmt = (n: number) =>
     n >= 1_000_000 ? `₱${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `₱${(n / 1_000).toFixed(1)}K` : `₱${n.toFixed(2)}`;
 
-  const handleExportStatement = (stmt: SavedTransaction) => {
-    const header = ["date", "post", "title", "amount"];
-    const rows = stmt.data.map((t) =>
-      header.map((h) => {
-        const v = (t as Record<string, unknown>)[h];
-        return typeof v === "string" ? `"${v.replace(/"/g, '""')}"` : (v ?? "");
-      }).join(",")
-    );
-    const csv = [header.join(","), ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${stmt.transaction_name.replace(/\s+/g, "_")}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  // Same format as every other Export button and the importer: each row keeps
+  // its Spent From (so a re-import matches its duplicates) and formula-like
+  // descriptions are neutralised.
+  const handleExportStatement = (stmt: SavedTransaction) =>
+    downloadCsv(`${stmt.transaction_name.replace(/\s+/g, "_")}.csv`, buildExportCsv([stmt]));
 
   const deleteMutation = useMutation({
     mutationFn: async (statementId: string) => {
@@ -77,28 +66,7 @@ export default function ReportsPage() {
     deleteMutation.mutate(deleteTarget.id);
   };
 
-  const handleExportAll = () => {
-    const header = ["statement", "date", "post", "title", "amount"];
-    const rows = savedTransactions.flatMap((s) =>
-      s.data.map((t) =>
-        [
-          `"${s.transaction_name.replace(/"/g, '""')}"`,
-          t.date ?? "",
-          t.post ?? "",
-          `"${t.title.replace(/"/g, '""')}"`,
-          t.amount ?? "",
-        ].join(",")
-      )
-    );
-    const csv = [header.join(","), ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "all_statements.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-  };
+  const handleExportAll = () => downloadCsv("all_statements.csv", buildExportCsv(savedTransactions));
 
   return (
     <>
@@ -113,7 +81,7 @@ export default function ReportsPage() {
       `}</style>
 
       <main className="flex-1 overflow-y-auto">
-        <div className="max-w-[900px] mx-auto px-6 py-6">
+        <div className="max-w-[900px] mx-auto px-6 py-6 max-lg:pb-24">
 
           {/* Header */}
           <div className="flex items-start justify-between mb-6" style={{ animation: "fadeInUp 0.5s ease-out both" }}>
@@ -144,7 +112,7 @@ export default function ReportsPage() {
           </div>
 
           {/* Grand summary cards */}
-          <div className="grid grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
             {[
               { label: "Total Spend (all)", value: fmt(grandSpend), color: "#F4A13A" },
               { label: "On Credit Card", value: fmt(grandBySource.credit_card), color: "#36B76B" },
@@ -213,7 +181,7 @@ export default function ReportsPage() {
                     <div
                       role="button"
                       tabIndex={0}
-                      className="w-full flex items-center justify-between px-5 py-4 text-left cursor-pointer"
+                      className="w-full flex items-center justify-between px-5 py-4 text-left cursor-pointer max-sm:flex-wrap max-sm:gap-3"
                       onClick={() => setExpanded(isOpen ? null : stmt.id)}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setExpanded(isOpen ? null : stmt.id); }}
                     >
@@ -229,12 +197,12 @@ export default function ReportsPage() {
                           </svg>
                         </div>
                         <div>
-                          <p style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>{stmt.transaction_name}</p>
+                          <p className="max-lg:wrap-anywhere" style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>{stmt.transaction_name}</p>
                           <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "1px" }}>Uploaded {uploadedDate} · {stmt.data.length} transactions</p>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-6">
+                      <div className="flex items-center gap-6 max-sm:w-full max-sm:justify-between">
                         <div className="text-right">
                           <p style={{ fontSize: "10px", color: "var(--text-tertiary)", marginBottom: "1px" }}>Spent</p>
                           <p style={{ fontSize: "13px", fontWeight: 600, color: "#F4A13A" }}>{fmt(stmtSpend)}</p>

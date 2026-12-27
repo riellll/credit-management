@@ -36,7 +36,19 @@ CI runs these anyway (`.github/workflows/ci.yml`). Finding a failure now costs
 thirty seconds; finding it after review starts costs a cycle of someone else's
 attention.
 
-### 3. Push
+### 3. Review the branch
+
+Run the `review` skill on the whole branch. This is the only code review the
+PR gets: CI checks lint, types and the build, and nothing on GitHub reads the
+diff.
+
+- Fix every blocking finding, then repeat step 2.
+- Record the result in the template's **Review** section, including what could
+  not be tested.
+- If the branch gains commits after the PR opens, review those too and update
+  the section.
+
+### 4. Push
 
 ```bash
 git push -u origin <branch-name>
@@ -45,7 +57,7 @@ git push -u origin <branch-name>
 On network failure, retry up to four times with exponential backoff
 (2s, 4s, 8s, 16s).
 
-### 4. Write the title
+### 5. Write the title
 
 The title becomes the body of the merge commit, so it is permanent history.
 Same rules as a commit subject: imperative, capitalised, no trailing period,
@@ -58,7 +70,7 @@ Add PayMongo one-time Pro upgrade with hosted checkout
 
 Not: `Updates`, `WIP paymongo`, `Fixes some bugs.`
 
-### 5. Fill in the template
+### 6. Fill in the template
 
 Use every section of [`.github/pull_request_template.md`](../../../.github/pull_request_template.md).
 Populate it as a layout — do not copy its HTML comments into the body.
@@ -71,11 +83,12 @@ Populate it as a layout — do not copy its HTML comments into the body.
   steps you clicked through. "Should work" is not a test plan. With no test
   runner configured in this project, this section and the build are the only
   real safety net.
-- **Security checklist** — see step 6.
+- **Review** — what step 3 found and what was fixed, or "No blocking issues".
+- **Security checklist** — see step 7.
 - **Operator notes** — new env vars, migrations, required data resets. Anything
   that makes the deploy more than a merge.
 
-### 6. Work the security checklist honestly
+### 7. Work the security checklist honestly
 
 `src/middleware.ts` checks *authentication* only — it does **not** authorise
 per resource (CLAUDE.md, "Authorization Convention"). So for every route the
@@ -92,12 +105,12 @@ branch adds or touches, confirm:
 `fix/transactions-post-authz` exists because this was missed once. Tick these
 boxes only after checking the code, not from memory of what you intended.
 
-### 7. Create it
+### 8. Create it
 
 Use the GitHub MCP tools (`mcp__github__create_pull_request`); `gh` is not
 available in this environment. Base is `main`.
 
-### 8. Report back
+### 9. Report back
 
 Give the user the PR URL as a markdown link. Then offer to watch it:
 `subscribe_pr_activity` delivers CI failures and review comments back into the

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
+import { MAX_TITLE_LENGTH } from "@/lib/import-rows";
 
 type TxType = "wallet" | "cash";
 
@@ -80,7 +81,8 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
   }
 
   const validRows = rows.filter(
-    (r) => r.date && r.description.trim() && r.amount.trim() && Number.isFinite(Number(r.amount))
+    // Mirrors the server's rowProblems(): spending is a positive amount.
+    (r) => r.date && r.description.trim() && r.amount.trim() && Number(r.amount) > 0 && Number(r.amount) < 1e9
   );
   const canSave = validRows.length === rows.length && rows.length > 0 && state !== "saving";
 
@@ -189,6 +191,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                   type="text"
                   placeholder="e.g. Groceries"
                   value={row.description}
+                  maxLength={MAX_TITLE_LENGTH}
                   onChange={(e) => updateRow(i, { description: e.target.value })}
                   style={{ ...inputStyle, flex: 1 }}
                 />

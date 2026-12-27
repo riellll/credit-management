@@ -21,8 +21,7 @@ export async function GET() {
     console.error('Error listing users:', error);
     return NextResponse.json(
       {
-        error: 'Failed to list users',
-        details: error instanceof Error ? error.message : 'Unknown error'
+        error: 'Failed to list users'
       },
       { status: 500 }
     );
