@@ -139,19 +139,21 @@ function InfoDot({ text, flipOnPhone = false }: { text: string; flipOnPhone?: bo
   const pressedWith = useRef<string | null>(null);
 
   // Not left to `onBlur`: iPhones never focus a tapped button, so there would
-  // be no blur to close the hint.
+  // be no blur to close the hint. And `pointerup`, not `pointerdown`: a finger
+  // that scrolls the page ends in `pointercancel`, so the hint stays open and
+  // can be moved clear of whatever covers it.
   useEffect(() => {
     if (!open) return;
-    const onPointerDown = (e: PointerEvent) => {
+    const onPointerUp = (e: PointerEvent) => {
       if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
-    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointerup", onPointerUp);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("pointerup", onPointerUp);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
@@ -168,6 +170,8 @@ function InfoDot({ text, flipOnPhone = false }: { text: string; flipOnPhone?: bo
         type="button"
         aria-label="What is this?"
         onPointerDown={(e) => { pressedWith.current = e.pointerType; }}
+        // A mouse press dragged off the icon never becomes a click to clear this.
+        onKeyDown={() => { pressedWith.current = null; }}
         onClick={() => {
           // Hovering has already opened it, so a mouse click must not close it.
           const mouse = pressedWith.current === "mouse";
