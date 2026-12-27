@@ -22,7 +22,7 @@ export default function DashboardHeader() {
           to { opacity: 1; transform: translateY(0); }
         }
       `}</style>
-      <div className="flex items-start justify-between">
+      <div className="flex items-start justify-between max-lg:flex-wrap max-lg:gap-4">
         <div>
           <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
             Bank Statement Dashboard
@@ -34,7 +34,7 @@ export default function DashboardHeader() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-lg:flex-wrap">
           {/* Date range selector */}
           <button
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg"

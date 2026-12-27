@@ -122,7 +122,7 @@ export default function TransactionsPage() {
           </div>
 
           {/* Summary cards */}
-          <div className="grid grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
             {[
               { label: "Total Spend", value: fmt(totalSpend), color: "#F4A13A", bg: "rgba(244,161,58,0.08)" },
               { label: "On Credit Card", value: fmt(bySource.credit_card), color: "#36B76B", bg: "rgba(54,183,107,0.08)" },
@@ -143,12 +143,12 @@ export default function TransactionsPage() {
 
           {/* Search + filter bar */}
           <div
-            className="flex items-center gap-3 mb-4"
+            className="flex items-center gap-3 mb-4 max-lg:flex-wrap"
             style={{ animation: "fadeInUp 0.5s ease-out 0.1s both" }}
           >
             {/* Search */}
             <div
-              className="flex items-center gap-2 flex-1 px-3 py-2 rounded-lg"
+              className="flex items-center gap-2 flex-1 px-3 py-2 rounded-lg max-sm:basis-full"
               style={{ border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2">

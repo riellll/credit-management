@@ -116,11 +116,11 @@ export default function ActivityChart({ savedTransactions }: Props) {
               const cardH = Math.max(4, (card[i] / max) * chartH);
               const ownH = Math.max(4, (own[i] / max) * chartH);
               return (
-                <div key={day} className="flex-1 flex items-end justify-center gap-[3px]" style={{ animationDelay: `${0.3 + i * 0.1}s` }}>
+                <div key={day} className="flex-1 min-w-0 flex items-end justify-center gap-[3px]" style={{ animationDelay: `${0.3 + i * 0.1}s` }}>
                   {/* Credit card */}
                   <div
+                    className="w-full max-w-[14px]"
                     style={{
-                      width: "14px",
                       height: `${cardH}px`,
                       backgroundColor: "#36B76B",
                       borderRadius: "3px 3px 0 0",
@@ -131,8 +131,8 @@ export default function ActivityChart({ savedTransactions }: Props) {
                   />
                   {/* Wallet & cash */}
                   <div
+                    className="w-full max-w-[14px]"
                     style={{
-                      width: "14px",
                       height: `${ownH}px`,
                       backgroundColor: "#F4A13A",
                       borderRadius: "3px 3px 0 0",

@@ -93,7 +93,7 @@ export default function MetricGrid({ totalSpend, bySource, txCount, trends }: Pr
           to { opacity: 1; transform: translateY(0); }
         }
       `}</style>
-      <div className="grid grid-cols-3 gap-4 mb-5">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
         <MetricCard
           title="Total Spend"
           value={fmt(totalSpend)}

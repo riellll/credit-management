@@ -84,7 +84,7 @@ function PerformanceCard({
       </div>
 
       {/* Main metric */}
-      <div className="flex items-end gap-2 mb-4">
+      <div className="flex items-end gap-2 mb-4 max-lg:flex-wrap">
         <span style={{ fontSize: "28px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.05em", lineHeight: 1 }}>
           {mainValue}
         </span>
