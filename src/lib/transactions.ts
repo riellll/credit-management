@@ -63,6 +63,32 @@ export function spendByType(
 }
 
 /**
+ * True when `date` (a `YYYY-MM-DD` string) falls within the last `days`
+ * calendar days, counted in local time from `now` with today included — so
+ * `days = 30` means today and the 29 days before it. Missing, malformed and
+ * future dates are false.
+ *
+ * Compares calendar dates built with the local `Date(y, m, d)` constructor.
+ * `new Date('YYYY-MM-DD')` parses as UTC midnight, which in PH time (UTC+8)
+ * would move the window boundary by a day.
+ */
+export function isWithinLastDays(
+  date: string | null | undefined,
+  days: number,
+  now: Date = new Date()
+): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date ?? "");
+  if (!match) return false;
+  const [y, m, d] = [Number(match[1]), Number(match[2]) - 1, Number(match[3])];
+  const day = new Date(y, m, d);
+  // Reject dates that roll over, e.g. 2026-02-31 → 3 March.
+  if (day.getFullYear() !== y || day.getMonth() !== m || day.getDate() !== d) return false;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
+  return day >= start && day <= today;
+}
+
+/**
  * Month-over-month percent change for each dashboard metric. Keys mirror the
  * three metric cards: total spend, spend on credit card, and transaction count.
  */

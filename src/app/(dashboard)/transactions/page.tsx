@@ -7,7 +7,7 @@ import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks
 import { useSession } from "@/lib/auth-client";
 import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
 import RefreshErrorNotice from "@/components/dashboard/RefreshErrorNotice";
-import { spendOf, spendByType, statementTypeLabel, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
+import { spendOf, spendByType, statementTypeLabel, isWithinLastDays, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
 
 type Tx = {
   _id: string;
@@ -38,6 +38,7 @@ export default function TransactionsPage() {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | StatementType>("all");
+  const [lastThirtyDays, setLastThirtyDays] = useState(false);
   const [page, setPage] = useState(1);
   const [deleteTarget, setDeleteTarget] = useState<FlatTx | null>(null);
 
@@ -54,9 +55,11 @@ export default function TransactionsPage() {
         (tx.date ?? "").includes(search);
       // Filtering is by spending source now — there is no direction to filter on.
       const matchesFilter = filter === "all" || tx.type === filter;
-      return matchesSearch && matchesFilter;
+      // Anchored to today on the user's device, not the newest statement.
+      const matchesWindow = !lastThirtyDays || isWithinLastDays(tx.date, 30);
+      return matchesSearch && matchesFilter && matchesWindow;
     });
-  }, [allTxs, search, filter]);
+  }, [allTxs, search, filter, lastThirtyDays]);
 
   const totalPages = Math.ceil(filtered.length / ITEMS_PER_PAGE);
   const paginated = filtered.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
@@ -180,6 +183,24 @@ export default function TransactionsPage() {
               )}
             </div>
 
+            {/* Last 30 days toggle */}
+            <button
+              type="button"
+              aria-pressed={lastThirtyDays}
+              onClick={() => { setLastThirtyDays((on) => !on); setPage(1); }}
+              className="px-3 py-2 rounded-lg transition-all"
+              style={{
+                fontSize: "12px",
+                fontWeight: lastThirtyDays ? 600 : 400,
+                whiteSpace: "nowrap",
+                border: `1px solid ${lastThirtyDays ? "#36B76B" : "var(--border-base)"}`,
+                backgroundColor: lastThirtyDays ? "rgba(54,183,107,0.08)" : "var(--surface)",
+                color: lastThirtyDays ? "#36B76B" : "var(--text-secondary)",
+              }}
+            >
+              Last 30 days
+            </button>
+
             {/* Filter pills */}
             <div className="flex items-center gap-1.5" style={{ backgroundColor: "var(--surface-hover)", borderRadius: "8px", padding: "3px" }}>
               {(["all", ...STATEMENT_TYPES] as const).map((f) => (
@@ -232,7 +253,11 @@ export default function TransactionsPage() {
                   <path d="M3 7h18M3 12h18M3 17h12" />
                 </svg>
                 <p style={{ fontSize: "13px", color: "var(--text-tertiary)" }}>
-                  {allTxs.length === 0 ? "No transactions yet. Upload a PDF bank statement to get started." : "No transactions match your search."}
+                  {allTxs.length === 0
+                    ? "No transactions yet. Upload a PDF bank statement to get started."
+                    : lastThirtyDays
+                      ? "No transactions in the last 30 days."
+                      : "No transactions match your search."}
                 </p>
               </div>
             ) : (
