@@ -40,19 +40,12 @@ function buildWeekData(savedTransactions: SavedTransaction[]) {
     else own[dow] += spendOf(tx.amount);
   }
 
-  // If no data, show illustrative mock
-  const hasData = card.some((v) => v > 0) || own.some((v) => v > 0);
-  if (!hasData) {
-    return {
-      card: [1800, 3200, 2100, 4500, 3800, 1200, 800],
-      own: [900, 1500, 1800, 2200, 1600, 600, 400],
-    };
-  }
   return { card, own };
 }
 
 export default function ActivityChart({ savedTransactions }: Props) {
   const { card, own } = buildWeekData(savedTransactions);
+  const hasData = card.some((v) => v > 0) || own.some((v) => v > 0);
   const max = Math.max(...card, ...own, 1);
   const chartH = 180;
 
@@ -99,6 +92,11 @@ export default function ActivityChart({ savedTransactions }: Props) {
       </div>
 
       {/* Chart */}
+      {!hasData ? (
+        <p style={{ fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", padding: "24px 0" }}>
+          No spend data this week yet. Upload a PDF bank statement to get started.
+        </p>
+      ) : (
       <div className="flex gap-3">
         {/* Y-axis */}
         <div className="flex flex-col justify-between pb-6" style={{ height: `${chartH + 24}px` }}>
@@ -155,6 +153,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }
