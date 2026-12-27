@@ -7,7 +7,7 @@ export default async function AnalyticsPage() {
   if (statements === null) redirect("/login");
   return (
     <main className="flex-1 overflow-y-auto">
-      <div className="max-w-[900px] mx-auto px-6 py-6 max-lg:pb-24">
+      <div className="max-w-[900px] mx-auto px-6 py-6 pb-24">
 
         {/* Header */}
         <div className="mb-6">

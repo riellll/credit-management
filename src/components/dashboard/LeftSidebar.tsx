@@ -146,7 +146,7 @@ export default function LeftSidebar({ session, open, onClose, menuButtonRef }: P
   const [showUpload, setShowUpload] = useState(false);
   const [showAddManual, setShowAddManual] = useState(false);
   const [exiting, setExiting] = useState(false);
-  const { data: transactions = [] } = useTransactions();
+  const { data: transactions = [], loading, loadFailed } = useTransactions();
   const { data: billing } = useBilling();
   const isDemo = billing?.plan === "demo";
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -299,13 +299,15 @@ export default function LeftSidebar({ session, open, onClose, menuButtonRef }: P
             {toolsNav.map((item) => (
               <button
                 key={item.id}
+                // Without loaded data an export would save an empty file.
+                disabled={item.id === "export" && (loading || loadFailed)}
                 onClick={() => {
                   onClose();
                   if (item.id === "upload") setShowUpload(true);
                   else if (item.id === "add-manual") setShowAddManual(true);
                   else downloadExport(transactions);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150"
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-60"
                 style={{ fontSize: "13px", fontWeight: 400, color: "var(--text-secondary)", backgroundColor: "transparent" }}
                 onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "var(--surface-hover)")}
                 onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "transparent")}
@@ -326,7 +328,7 @@ export default function LeftSidebar({ session, open, onClose, menuButtonRef }: P
             </p>
             {recentStatements.length === 0 ? (
               <p className="px-3 py-2" style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>
-                No statements yet
+                {loadFailed ? "Couldn't load your statements" : loading ? "Loading..." : "No statements yet"}
               </p>
             ) : (
               recentStatements.map((statement, i) => (

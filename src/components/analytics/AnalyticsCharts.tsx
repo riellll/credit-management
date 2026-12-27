@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
 import { spendOf, spendByType, type StatementType } from "@/lib/transactions";
 
@@ -133,17 +133,54 @@ function RingChart({ card, own }: { card: number; own: number }) {
 /** Small ⓘ affordance that reveals a short explanation on hover / focus / tap. */
 function InfoDot({ text, flipOnPhone = false }: { text: string; flipOnPhone?: boolean }) {
   const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLSpanElement>(null);
+  // What pressed the button last; null for a key press. Read from the press
+  // because `click` does not say in every browser.
+  const pressedWith = useRef<string | null>(null);
+
+  // Not left to `onBlur`: iPhones never focus a tapped button, so there would
+  // be no blur to close the hint. And `pointerup`, not `pointerdown`: a finger
+  // that scrolls the page ends in `pointercancel`, so the hint stays open and
+  // can be moved clear of whatever covers it.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerUp = (e: PointerEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
     <span
+      ref={wrapperRef}
       style={{ position: "relative", display: "inline-flex" }}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      // Only a real mouse hovers. A tap also sends enter and leave events.
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") setOpen(true); }}
+      onPointerLeave={(e) => { if (e.pointerType === "mouse") setOpen(false); }}
     >
       <button
         type="button"
         aria-label="What is this?"
-        onClick={() => setOpen((v) => !v)}
-        onFocus={() => setOpen(true)}
+        onPointerDown={(e) => { pressedWith.current = e.pointerType; }}
+        // A mouse press dragged off the icon never becomes a click to clear this.
+        onKeyDown={() => { pressedWith.current = null; }}
+        onClick={() => {
+          // Hovering has already opened it, so a mouse click must not close it.
+          const mouse = pressedWith.current === "mouse";
+          pressedWith.current = null;
+          setOpen((v) => mouse || !v);
+        }}
+        // Keyboard focus only. A tap can focus too, just before its click, and
+        // the click would then close what the focus had opened.
+        onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) setOpen(true); }}
         onBlur={() => setOpen(false)}
         style={{
           display: "inline-flex",

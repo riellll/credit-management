@@ -5,8 +5,12 @@ import { useTransactions } from "@/hooks/useTransactions";
 import UploadPDFModal from "./UploadPDFModal";
 import { downloadExport } from "@/lib/csv-import";
 
-export default function DashboardHeader() {
-  const { data: savedTransactions = [] } = useTransactions();
+interface Props {
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+}
+
+export default function DashboardHeader({ headingRef }: Props) {
+  const { data: savedTransactions = [], loading, loadFailed } = useTransactions();
   // Uploads go through the shared modal so every file — PDF or CSV — is
   // reviewed and editable before anything is saved.
   const [showUpload, setShowUpload] = useState(false);
@@ -24,11 +28,15 @@ export default function DashboardHeader() {
       `}</style>
       <div className="flex items-start justify-between max-lg:flex-wrap max-lg:gap-4">
         <div>
-          <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+          <h1 ref={headingRef} tabIndex={-1} style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
             Bank Statement Dashboard
           </h1>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-            {savedTransactions.length > 0
+            {loadFailed
+              ? "Your statements are unavailable right now"
+              : loading
+              ? "Loading..."
+              : savedTransactions.length > 0
               ? `${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""} · ${savedTransactions.flatMap(s => s.data).length} total transactions`
               : "Upload a PDF statement or a CSV to get started"}
           </p>
@@ -73,7 +81,9 @@ export default function DashboardHeader() {
           {/* Export button */}
           <button
             onClick={handleExport}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition-all"
+            // Without loaded data this would save an empty file.
+            disabled={loading || loadFailed}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg transition-all disabled:cursor-not-allowed disabled:opacity-60"
             style={{ fontSize: "12px", fontWeight: 500, color: "#FFFFFF", backgroundColor: "#36B76B", border: "none" }}
             onMouseEnter={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#2da55e")}
             onMouseLeave={(e) => ((e.currentTarget as HTMLButtonElement).style.backgroundColor = "#36B76B")}

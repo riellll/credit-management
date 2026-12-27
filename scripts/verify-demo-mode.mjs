@@ -112,6 +112,8 @@ await page2
   .waitForFunction(() => document.body.innerText.includes("total transactions"), { timeout: 45_000 })
   .catch(() => {});
 const exitBtn = page2.getByRole("button", { name: /^exit demo$/i });
+// It reads "Sign Out" until the account type has loaded.
+await exitBtn.waitFor({ timeout: 15_000 }).catch(() => {});
 check("sandbox offers 'Exit demo', not 'Sign Out'", (await exitBtn.count()) === 1);
 
 await exitBtn.click().catch(() => {});
