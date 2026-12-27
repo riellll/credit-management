@@ -52,7 +52,7 @@ export function useTransactions() {
   const { data: session } = useSession();
   const userId = session?.user?.id;
 
-  const { data, errorUpdateCount, isFetching, refetch } = useQuery({
+  const { data, errorUpdateCount, isRefetchError, isFetching, refetch } = useQuery({
     queryKey: transactionsKey(userId),
     queryFn: fetchTransactions,
     enabled: !!userId,
@@ -65,10 +65,18 @@ export function useTransactions() {
 
   // Not `isError`, which goes back to false while trying again. Counting the
   // failures keeps the message up until a load succeeds. A failed refresh is
-  // left out: the data already on screen is still worth showing.
+  // `refreshFailed` instead: the data already on screen is still worth showing.
   const loadFailed = data === undefined && errorUpdateCount > 0;
 
-  return { data, loading: data === undefined && !loadFailed, loadFailed, isFetching, refetch };
+  return {
+    data,
+    loading: data === undefined && !loadFailed,
+    loadFailed,
+    // With data on screen, this stays true while trying again.
+    refreshFailed: isRefetchError,
+    isFetching,
+    refetch,
+  };
 }
 
 /** Invalidate the transaction list so every `useTransactions` consumer refetches. */

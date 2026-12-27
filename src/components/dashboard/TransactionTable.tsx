@@ -81,7 +81,7 @@ export default function TransactionTable({ savedTransactions }: Props) {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="w-full whitespace-nowrap">
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border-base)" }}>
                 {["Transaction", "Date", "Post Date", "Source", "Amount"].map((col) => (

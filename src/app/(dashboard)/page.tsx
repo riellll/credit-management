@@ -8,10 +8,11 @@ import ActivityChart from "@/components/dashboard/ActivityChart";
 import PerformanceRow from "@/components/dashboard/PerformanceRow";
 import TransactionTable from "@/components/dashboard/TransactionTable";
 import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
+import RefreshErrorNotice from "@/components/dashboard/RefreshErrorNotice";
 import { spendOf, spendByType, computeMonthlyTrends } from "@/lib/transactions";
 
 export default function Home() {
-  const { data: savedTransactions = [], loading, loadFailed, isFetching, refetch } = useTransactions();
+  const { data: savedTransactions = [], loading, loadFailed, refreshFailed, isFetching, refetch } = useTransactions();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const allTxs = savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type })));
@@ -25,6 +26,7 @@ export default function Home() {
       <main className="flex-1 overflow-y-auto">
         <div className="max-w-[860px] mx-auto px-6 py-6 pb-24">
           <DashboardHeader headingRef={headingRef} />
+          <RefreshErrorNotice refreshFailed={refreshFailed} onRetry={refetch} retrying={isFetching} headingRef={headingRef} />
           {loadFailed ? (
             <LoadErrorPanel onRetry={refetch} retrying={isFetching} headingRef={headingRef} />
           ) : loading ? (

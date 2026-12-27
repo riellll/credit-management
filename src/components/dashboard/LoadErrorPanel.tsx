@@ -1,34 +1,10 @@
 "use client";
 
-import { RefreshCw, TriangleAlert } from "lucide-react";
-import { Button } from "@/components/ui/button";
-
-interface Props {
-  /** Resolves with `data` when the new attempt worked. */
-  onRetry: () => Promise<{ data: unknown }>;
-  /** A new attempt is under way. */
-  retrying: boolean;
-  /** The page's heading, which needs `tabIndex={-1}` to take focus. */
-  headingRef: React.RefObject<HTMLHeadingElement | null>;
-}
+import { TriangleAlert } from "lucide-react";
+import RetryButton, { type RetryProps } from "@/components/dashboard/RetryButton";
 
 /** Stands in for a page's content when its transactions could not be loaded. */
-export default function LoadErrorPanel({ onRetry, retrying, headingRef }: Props) {
-  // The button goes away once the data is in, which would send keyboard focus
-  // back to the top of the document. Left alone if the user has moved on.
-  const handleRetry = async (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (retrying) return;
-    const button = e.currentTarget;
-    const byKeyboard = button.matches(":focus-visible");
-    const { data } = await onRetry();
-    const focused = document.activeElement;
-    const heading = headingRef.current;
-    if (data === undefined || !heading || (focused !== button && focused !== document.body)) return;
-    // After a tap that focused nothing, as on iPhones, browsers outline it too.
-    heading.style.outline = byKeyboard ? "" : "none";
-    heading.focus();
-  };
-
+export default function LoadErrorPanel(props: RetryProps) {
   return (
     <div
       role="alert"
@@ -47,15 +23,7 @@ export default function LoadErrorPanel({ onRetry, retrying, headingRef }: Props)
           Nothing has been deleted. Please try again in a moment.
         </p>
       </div>
-      {/* Not `disabled` while working: that would drop keyboard focus. */}
-      <Button
-        onClick={handleRetry}
-        aria-disabled={retrying}
-        className="bg-[#36B76B] text-white hover:bg-[#2da55e] aria-disabled:cursor-not-allowed aria-disabled:opacity-60"
-      >
-        <RefreshCw aria-hidden="true" className={retrying ? "animate-spin" : undefined} />
-        {retrying ? "Trying again…" : "Try again"}
-      </Button>
+      <RetryButton {...props} />
     </div>
   );
 }

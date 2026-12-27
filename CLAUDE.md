@@ -216,7 +216,7 @@ All authenticated pages live under the `(dashboard)` route group:
 
 The dashboard's trend badges come from `computeMonthlyTrends()` in [src/lib/transactions.ts](src/lib/transactions.ts), which compares the two most recent months **present in the transaction dates** rather than the wall-clock month — statements are usually uploaded well after the period they cover. With fewer than two distinct months it returns `null` and the card reads "Not enough history yet"; that empty state is deliberate, not a failure to load. These badges were hardcoded percentages until [#33](https://github.com/riellll/credit-management/pull/33).
 
-Transaction data is fetched client-side from `/api/transactions` on each page that needs it, through `useTransactions()`. Its `data` is undefined while loading **and** after a failed load, so check `loading` and `loadFailed` before showing totals or an empty state; otherwise a failed load looks like a deleted account. Pages show `LoadErrorPanel` when `loadFailed`; `scripts/checks/load-errors.mjs` covers this.
+Transaction data is fetched client-side from `/api/transactions` on each page that needs it, through `useTransactions()`. Its `data` is undefined while loading **and** after a failed load, so check `loading` and `loadFailed` before showing totals or an empty state; otherwise a failed load looks like a deleted account. Pages show `LoadErrorPanel` when `loadFailed`, and `RefreshErrorNotice` above the data already on screen when `refreshFailed`; `scripts/checks/load-errors.mjs` covers this.
 
 ### Path Aliases
 
