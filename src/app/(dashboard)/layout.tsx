@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Menu } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { redirect } from "next/navigation";
+import { redirect, usePathname } from "next/navigation";
 import BrandLogo from "@/components/BrandLogo";
 import LeftSidebar from "@/components/dashboard/LeftSidebar";
 import DemoBanner from "@/components/dashboard/DemoBanner";
@@ -22,6 +22,9 @@ export default function DashboardLayout({ children }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // The browser's Back button changes the page without touching the menu.
+  const pathname = usePathname();
+  useEffect(closeMenu, [pathname, closeMenu]);
 
   if (isPending) {
     return (

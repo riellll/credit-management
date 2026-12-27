@@ -75,6 +75,16 @@ async function tabThrough(times) {
   return seen;
 }
 
+/** Scrolls to the end, and says how far the last content sits above the chat button. */
+const roomAboveChat = () =>
+  page.evaluate(() => {
+    const main = document.querySelector("main");
+    main.scrollTo(0, main.scrollHeight);
+    const last = main.firstElementChild.lastElementChild.getBoundingClientRect();
+    const chat = document.querySelector('[aria-label="Open AI assistant"]').getBoundingClientRect();
+    return Math.round(chat.top - last.bottom);
+  });
+
 /** Sideways overflow of the page, and any control or card that is cut off. */
 const layout = () =>
   page.evaluate(() => {
@@ -108,6 +118,8 @@ try {
     check(`${path} at 375px: the page gets the full width`, phone.width === 375, `main is ${phone.width}px`);
     check(`${path} at 375px: the menu is hidden behind a button`, (await menu.isHidden()) && (await openButton.isVisible()));
     check(`${path} at 375px: nothing sticks out`, phone.scroll <= phone.width && !phone.cut.length, JSON.stringify(phone));
+    const room = await roomAboveChat();
+    check(`${path} at 375px: the end of the page clears the chat button`, room >= 0, `${-room}px is covered`);
 
     await page.setViewportSize({ width: 768, height: 1024 });
     const tablet = await layout();
@@ -161,6 +173,20 @@ try {
   await openMenu();
   await link("Transactions").click();
   check("Choosing the page already open closes the menu", (await hidden()) && new URL(page.url()).pathname === "/transactions");
+
+  // Covered by the chat button, this would open the chat instead.
+  await page.locator("main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await page.locator("main button").last().click({ timeout: 3000 }).catch(() => {});
+  check("The last button on Transactions goes to the next page", await settled(page.getByText(/Showing 26/).waitFor({ timeout: 3000 })));
+
+  await openMenu();
+  await link("Reports").click();
+  await page.waitForURL(/\/reports$/);
+  await hidden();
+  await openMenu();
+  await page.goBack();
+  await page.waitForURL(/\/transactions$/);
+  check("The browser's Back button closes the menu", await hidden());
 
   // ── Tools ────────────────────────────────────────────────────────────────
   for (const [name, heading] of [["Upload PDF / CSV", "Upload Bank Statement"], ["Add Manually", "Add Transactions Manually"]]) {
