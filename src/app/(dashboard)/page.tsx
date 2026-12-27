@@ -20,7 +20,7 @@ export default function Home() {
   return (
     <>
       <main className="flex-1 overflow-y-auto">
-        <div className="max-w-[860px] mx-auto px-6 py-6 max-lg:pb-24">
+        <div className="max-w-[860px] mx-auto px-6 py-6 pb-24">
           <DashboardHeader />
           <MetricGrid totalSpend={totalSpend} bySource={bySource} txCount={txCount} trends={trends} />
           <ActivityChart savedTransactions={savedTransactions} />

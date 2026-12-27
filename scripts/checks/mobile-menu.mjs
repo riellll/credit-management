@@ -133,6 +133,8 @@ try {
         (await menu.isVisible()) && box.x === 0 && box.width === 220 && (await openButton.isHidden()) && (await closeButton.isHidden()),
         JSON.stringify(box)
       );
+      const space = await roomAboveChat();
+      check(`${path} at ${width}px: the end of the page clears the chat button`, space >= 0, `${-space}px is covered`);
     }
   }
 

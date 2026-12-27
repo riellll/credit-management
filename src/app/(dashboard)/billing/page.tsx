@@ -96,7 +96,7 @@ function BillingContent() {
 
   return (
     <main className="flex-1 overflow-y-auto">
-      <div className="max-w-[900px] mx-auto px-6 py-6 max-lg:pb-24">
+      <div className="max-w-[900px] mx-auto px-6 py-6 pb-24">
         <div className="mb-6">
           <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
             Billing
