@@ -6,6 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions, type SavedTransaction } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
 import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
+import RefreshErrorNotice from "@/components/dashboard/RefreshErrorNotice";
 import { totalSpend, spendByType, spendOf } from "@/lib/transactions";
 import { buildExportCsv, downloadCsv } from "@/lib/csv-import";
 
@@ -14,7 +15,7 @@ export default function ReportsPage() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
   const userId = session?.user?.id;
-  const { data: savedTransactions = [], loading, loadFailed, isFetching, refetch } = useTransactions();
+  const { data: savedTransactions = [], loading, loadFailed, refreshFailed, isFetching, refetch } = useTransactions();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SavedTransaction | null>(null);
@@ -82,13 +83,13 @@ export default function ReportsPage() {
         }
       `}</style>
 
-      <main className="flex-1 overflow-y-auto">
+      <main className="flex-1 overflow-y-auto has-data-refresh-failed:scroll-pt-32">
         <div className="max-w-[900px] mx-auto px-6 py-6 pb-24">
 
           {/* Header */}
           <div className="flex items-start justify-between mb-6" style={{ animation: "fadeInUp 0.5s ease-out both" }}>
             <div>
-              <h1 ref={headingRef} tabIndex={-1} style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+              <h1 ref={headingRef} tabIndex={-1} className="w-fit" style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
                 Reports
               </h1>
               <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
@@ -113,6 +114,7 @@ export default function ReportsPage() {
             )}
           </div>
 
+          <RefreshErrorNotice refreshFailed={refreshFailed} onRetry={refetch} retrying={isFetching} headingRef={headingRef} />
           {loadFailed ? (
             <LoadErrorPanel onRetry={refetch} retrying={isFetching} headingRef={headingRef} />
           ) : (
@@ -290,13 +292,13 @@ export default function ReportsPage() {
 
                         {/* Mini table */}
                         <div className="overflow-x-auto">
-                          <table className="w-full">
+                          <table className="w-full whitespace-nowrap">
                             <thead>
-                              <tr style={{ borderBottom: "1px solid #F0F0F0" }}>
+                              <tr style={{ borderBottom: "1px solid var(--border-base)" }}>
                                 {["Transaction", "Date", "Amount"].map((col) => (
                                   <th
                                     key={col}
-                                    className="px-5 py-2.5 text-left"
+                                    className="px-5 py-2.5 max-sm:px-3 text-left"
                                     style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.05em" }}
                                   >
                                     {col}
@@ -312,15 +314,15 @@ export default function ReportsPage() {
                                   onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "var(--surface-hover)")}
                                   onMouseLeave={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "transparent")}
                                 >
-                                  <td className="px-5 py-2.5">
-                                    <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)" }} className="truncate max-w-[220px] block">
+                                  <td className="px-5 py-2.5 max-sm:px-3">
+                                    <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)" }} className="truncate max-w-[220px] max-sm:max-w-[130px] block">
                                       {tx.title}
                                     </span>
                                   </td>
-                                  <td className="px-5 py-2.5">
+                                  <td className="px-5 py-2.5 max-sm:px-3">
                                     <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>{tx.date ?? "—"}</span>
                                   </td>
-                                  <td className="px-5 py-2.5">
+                                  <td className="px-5 py-2.5 max-sm:px-3">
                                     <span style={{ fontSize: "12px", fontWeight: 600, color: typeof tx.amount === "number" ? "var(--text-primary)" : "var(--text-tertiary)" }}>
                                       {typeof tx.amount === "number"
                                         ? `₱${spendOf(tx.amount).toFixed(2)}`

@@ -1,7 +1,8 @@
 // Local-only check for what the app shows when transactions fail to load, load
-// slowly, or are not there at all, and for the info icons on Analytics. Runs in
-// a throwaway demo account, so it needs no seeded session, and deletes it at the
-// end. Failures are made in the browser; the server never sees them.
+// slowly, fail to refresh, or are not there at all, for text wrapping in the
+// transaction tables, and for the info icons on Analytics. Runs in a throwaway
+// demo account, so it needs no seeded session, and deletes it at the end.
+// Failures are made in the browser; the server never sees them.
 //
 //   node scripts/checks/load-errors.mjs [baseUrl] [--headed]
 
@@ -57,6 +58,21 @@ const rowsOn = (page, path) => page.locator(path === "/reports" ? 'main [title="
 /** Where keyboard focus is: "h1", "body" and so on, and whether it shows an outline. */
 const focus = (page) =>
   page.evaluate(() => ({ on: document.activeElement.tagName.toLowerCase(), outline: getComputedStyle(document.activeElement).outlineStyle }));
+/** How much wider the focused element is than its own text, in px. */
+const spareWidth = (page) =>
+  page.evaluate(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.activeElement);
+    return document.activeElement.getBoundingClientRect().width - range.getBoundingClientRect().width;
+  });
+/** The notice for a failed refresh. */
+const noticeOn = (page) => page.locator("main").getByRole("status").filter({ hasText: "Your transactions may be out of date. We couldn't refresh them." });
+/** Whether nothing covers or hides the middle of an element. */
+const inView = (locator) =>
+  locator.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  });
 const looksEmpty = (page) =>
   page.evaluate((pattern) => document.body.innerText.match(new RegExp(pattern, "gi")), LOOKS_EMPTY);
 
@@ -75,6 +91,7 @@ async function failedLoad(context, path) {
   check(`${path}: a failed load does not look empty`, !(await looksEmpty(page)), String(await looksEmpty(page)));
   const charts = await page.locator('main [title^="Credit card:"], main table').count();
   check(`${path}: a failed load shows no chart, table or total`, !charts && !/Total Spend/i.test(await page.locator("main").innerText()));
+  check(`${path}: a failed first load does not show the refresh notice too`, !(await noticeOn(page).count()));
   check(`${path}: the technical error is not shown`, !(await page.locator("body").innerText()).includes("SECRET-DETAIL"));
 
   check(`${path}: the menu says the statements couldn't be loaded`, await menu.getByText("Couldn't load your statements").isVisible());
@@ -109,6 +126,8 @@ async function failedLoad(context, path) {
   check(`${path}: then the message is gone and Export is on`, !(await alert.count()) && (await Promise.all(exports.map((b) => b.isEnabled()))).every(Boolean));
 
   const { on } = await focus(page);
+  const spare = await spareWidth(page);
+  check(`${path}: the heading's outline is no wider than its words`, on === "h1" && spare < 2, `${spare}px wider`);
   await page.keyboard.press("Tab");
   const next = await page.evaluate(() => Boolean(document.activeElement.closest("main")));
   check(`${path}: by keyboard, focus goes to the heading and Tab into the page`, on === "h1" && next, `focus on ${on}`);
@@ -128,6 +147,26 @@ async function pointerRetry(context, name, press) {
   await rowsOn(page, "/reports").waitFor();
   const { on, outline } = await focus(page);
   check(`Try again by ${name}: focus goes to the heading, with no outline`, on === "h1" && outline === "none", `${on}, outline ${outline}`);
+  await page.close();
+}
+
+/** A press while the app is already retrying by itself must still count. */
+async function pressWhileRetrying(context) {
+  const page = await newPage(context);
+  const api = await control(page, "fail");
+  await open(page, "/transactions");
+  const button = page.locator("main").getByRole("alert").getByRole("button");
+  await page.locator("main").getByRole("alert").getByText("Try again", { exact: true }).waitFor();
+  await page.locator("#main-menu").getByRole("link", { name: "Reports" }).click();
+  await page.locator("main h1", { hasText: "Reports" }).waitFor();
+  await button.getByText("Trying again…").waitFor();
+  await button.focus();
+  await page.keyboard.press("Enter");
+  const during = await button.innerText();
+  api.mode = "ok";
+  await rowsOn(page, "/reports").waitFor();
+  const { on } = await focus(page);
+  check("Try again pressed during an automatic retry: focus goes to the heading", during === "Trying again…" && on === "h1", `"${during}", focus on ${on}`);
   await page.close();
 }
 
@@ -164,8 +203,11 @@ async function failedRefresh(context, path) {
     }, 50);
   });
   await page.locator("#main-menu").getByRole("button", { name: "Add Manually" }).click();
-  await page.locator('input[type="date"]').fill("2026-01-05");
-  await page.getByPlaceholder("e.g. Groceries").fill(`Check ${path}`);
+  // A date for each page, or the second one would count as a duplicate.
+  const date = `2026-01-0${PAGES.indexOf(path) + 1}`;
+  await page.locator('input[type="date"]').fill(date);
+  const added = `Check ${path}`;
+  await page.getByPlaceholder("e.g. Groceries").fill(added);
   await page.getByPlaceholder("0.00").fill("12.34");
   const start = api.loads;
   await page.getByRole("button", { name: "Save 1 transaction" }).click();
@@ -177,6 +219,112 @@ async function failedRefresh(context, path) {
     api.loads === start + 4 && !(await page.evaluate(() => window.rowsGone)) && !(await page.locator("main").getByRole("alert").count()),
     `${api.loads - start} loads`
   );
+  const notice = noticeOn(page);
+  check(`${path}: a failed refresh is stated`, await settled(notice.waitFor({ timeout: 5000 })));
+
+  await page.getByRole("button", { name: "Close", exact: true }).last().click();
+  await page.locator("main").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  check(`${path}: the notice stays in view at the bottom of the page`, await inView(notice));
+  const retry = page.locator("main").getByRole("button", { name: /^Try/ });
+  await page.evaluate(() => {
+    window.noticeGone = false;
+    new MutationObserver(() => { if (!/may be out of date/.test(document.querySelector("main").innerText)) window.noticeGone = true; })
+      .observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  await retry.getByText("Trying again…").waitFor();
+  await retry.getByText("Try again", { exact: true }).waitFor();
+  const stayed = !(await page.evaluate(() => window.noticeGone || window.rowsGone));
+  check(`${path}: failing again keeps the notice, the rows and the focus`, stayed && (await retry.evaluate((el) => el === document.activeElement)));
+
+  api.mode = "ok";
+  await page.keyboard.press("Enter");
+  const gone = await settled(notice.waitFor({ state: "hidden" }));
+  const { on } = await focus(page);
+  const spare = await spareWidth(page);
+  check(`${path}: once a refresh works the notice is gone, and focus is on the heading`, gone && on === "h1" && spare < 2, `gone ${gone}, focus on ${on}, ${spare}px wider`);
+  if (path === "/transactions") await page.getByPlaceholder("Search transactions...").fill(added);
+  if (path === "/reports") await page.locator('main [role="button"]', { hasText: date }).first().click();
+  check(`${path}: then the new transaction is listed`, await settled(page.locator("main").getByText(added, { exact: true }).first().waitFor({ timeout: 5000 })));
+  await page.close();
+}
+
+/** A row deleted far down the page: the notice must be seen from there. */
+async function failedRefreshAfterDelete(context) {
+  const page = await newPage(context);
+  const api = await control(page, "ok");
+  await open(page, "/transactions");
+  await rowsOn(page, "/transactions").waitFor();
+  api.mode = "fail";
+  await page.getByTitle("Delete transaction").nth(20).click();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  const notice = noticeOn(page);
+  await notice.waitFor();
+  await page.getByText("Delete transaction?").waitFor({ state: "hidden" });
+  const scroll = () => page.locator("main").evaluate((el) => el.scrollTop);
+  const before = await scroll();
+  check("After a delete far down the page, the notice is in view", before > 100 && (await inView(notice)), `scrolled ${before}px`);
+
+  // Going back up by keyboard, the notice must not cover the focused button.
+  await page.getByTitle("Delete transaction").nth(20).focus();
+  let covered = 0;
+  for (let i = 0; i < 18; i++) {
+    await page.keyboard.press("Shift+Tab");
+    if (!(await inView(page.locator(":focus")))) covered++;
+  }
+  check("The notice does not cover what the keyboard reaches", !covered, `${covered} of 18 covered`);
+
+  api.mode = "ok";
+  await page.locator("main").evaluate((el, top) => el.scrollTo(0, top), before);
+  // Not `click()`, which scrolls the page first even when the button is in view.
+  const { x, y } = await page.locator("main").getByRole("button", { name: "Try again" }).boundingBox();
+  await page.mouse.click(x + 10, y + 10);
+  await notice.waitFor({ state: "hidden" });
+  const after = await scroll();
+  check("Try again there by mouse does not jump to the top of the page", Math.abs(after - before) < 150, `from ${before}px to ${after}px`);
+  await page.close();
+}
+
+// ── Text wrapping in the tables ─────────────────────────────────────────────
+async function tables(context) {
+  const page = await newPage(context);
+  // The longest contents likely, so the columns are as tight as they get.
+  await page.route("**/api/transactions", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const s of body.transactions) {
+      s.transaction_name = "A long statement name, as banks like to give.pdf";
+      for (const t of s.data) Object.assign(t, { title: "A long description that has to be cut short", amount: 123456.78, post: t.date, type: "credit_card" });
+    }
+    await route.fulfill({ json: body });
+  });
+  for (const path of PAGES) {
+    await page.setViewportSize(DESKTOP);
+    await open(page, path);
+    await page.locator("main tbody tr").first().waitFor();
+    for (const width of [375, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.waitForTimeout(300);
+      const { cells, wrapped, sideways, deletes } = await page.evaluate(() => {
+        const lines = (el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        };
+        const all = [...document.querySelectorAll("main tbody td > span")];
+        const box = document.querySelector("main table").parentElement.getBoundingClientRect();
+        return {
+          cells: all.length,
+          wrapped: all.filter((el) => lines(el) > 1).length,
+          sideways: document.documentElement.scrollWidth > innerWidth,
+          deletes: [...document.querySelectorAll('main [title="Delete transaction"]')].map((b) => b.getBoundingClientRect().right <= box.right),
+        };
+      });
+      check(`${path} at ${width}px: dates, sources and amounts stay on one line`, cells > 0 && !wrapped && !sideways, `${wrapped} of ${cells} wrap, page scrolls sideways ${sideways}`);
+      if (path === "/transactions" && width >= 1024) check(`${path} at ${width}px: the delete buttons are in view`, deletes.length > 0 && deletes.every(Boolean));
+    }
+  }
   await page.close();
 }
 
@@ -200,6 +348,7 @@ async function slowLoad(context, path) {
   await rowsOn(page, path).waitFor();
   const { sawEmpty, sawLoading } = await page.evaluate(() => ({ sawEmpty: window.sawEmpty, sawLoading: window.sawLoading }));
   check(`${path}: a slow load says it is loading, and never looks empty`, sawLoading && !sawEmpty.length, sawEmpty[0]);
+  check(`${path}: a normal load shows no refresh notice`, !(await noticeOn(page).count()));
   check(`${path}: a first load does not move focus`, (await focus(page)).on === "body");
   await page.close();
 }
@@ -212,7 +361,7 @@ async function emptyAccount(context, path) {
   const message = page.locator("main").getByText(/No (transactions|statements) yet\. Upload a PDF.* to get started/);
   const shown = await settled(message.waitFor());
   const menuEmpty = await page.locator("#main-menu").getByText("No statements yet").isVisible();
-  check(`${path}: an empty account still looks empty, with no error`, shown && menuEmpty && !(await page.locator("main").getByRole("alert").count()));
+  check(`${path}: an empty account still looks empty, with no error`, shown && menuEmpty && !(await page.locator("main").getByRole("alert").count()) && !(await noticeOn(page).count()));
   await page.close();
 }
 
@@ -346,6 +495,8 @@ try {
     ...PAGES.flatMap((path) => [failedLoad(context, path), oneByOne(path)]),
     touchHints(state, true).then(() => reconnect(context)),
     touchHints(state, false),
+    tables(context).then(() => pressWhileRetrying(context)),
+    failedRefreshAfterDelete(context),
     mouseAndKeyboardHints(context).then(() => pointerRetry(context, "mouse", (button) => button.click())),
   ]);
   for (const o of outcomes) if (o.status === "rejected") check("The check ran to the end", false, String(o.reason?.message ?? o.reason).split("\n")[0]);

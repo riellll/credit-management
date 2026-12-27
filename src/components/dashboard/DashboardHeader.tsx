@@ -28,7 +28,7 @@ export default function DashboardHeader({ headingRef }: Props) {
       `}</style>
       <div className="flex items-start justify-between max-lg:flex-wrap max-lg:gap-4">
         <div>
-          <h1 ref={headingRef} tabIndex={-1} style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+          <h1 ref={headingRef} tabIndex={-1} className="w-fit" style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
             Bank Statement Dashboard
           </h1>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
