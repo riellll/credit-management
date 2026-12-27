@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
@@ -34,6 +34,7 @@ export default function TransactionsPage() {
   const { data: session } = useSession();
   const userId = session?.user?.id;
   const { data: savedTransactions = [], loading, loadFailed, isFetching, refetch } = useTransactions();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | StatementType>("all");
   const [page, setPage] = useState(1);
@@ -114,7 +115,7 @@ export default function TransactionsPage() {
 
           {/* Header */}
           <div className="mb-6" style={{ animation: "fadeInUp 0.5s ease-out both" }}>
-            <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+            <h1 ref={headingRef} tabIndex={-1} style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
               Transactions
             </h1>
             <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
@@ -123,7 +124,7 @@ export default function TransactionsPage() {
           </div>
 
           {loadFailed ? (
-            <LoadErrorPanel onRetry={refetch} retrying={isFetching} />
+            <LoadErrorPanel onRetry={refetch} retrying={isFetching} headingRef={headingRef} />
           ) : (
           <>
           {/* Summary cards */}

@@ -15,6 +15,7 @@ export default function ReportsPage() {
   const { data: session } = useSession();
   const userId = session?.user?.id;
   const { data: savedTransactions = [], loading, loadFailed, isFetching, refetch } = useTransactions();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SavedTransaction | null>(null);
 
@@ -87,7 +88,7 @@ export default function ReportsPage() {
           {/* Header */}
           <div className="flex items-start justify-between mb-6" style={{ animation: "fadeInUp 0.5s ease-out both" }}>
             <div>
-              <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+              <h1 ref={headingRef} tabIndex={-1} style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
                 Reports
               </h1>
               <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
@@ -113,7 +114,7 @@ export default function ReportsPage() {
           </div>
 
           {loadFailed ? (
-            <LoadErrorPanel onRetry={refetch} retrying={isFetching} />
+            <LoadErrorPanel onRetry={refetch} retrying={isFetching} headingRef={headingRef} />
           ) : (
           <>
           {/* Grand summary cards */}

@@ -54,6 +54,9 @@ const open = async (page, path) => {
   await page.locator("main h1").waitFor();
 };
 const rowsOn = (page, path) => page.locator(path === "/reports" ? 'main [title="Delete statement"]' : "main tbody tr").first();
+/** Where keyboard focus is: "h1", "body" and so on, and whether it shows an outline. */
+const focus = (page) =>
+  page.evaluate(() => ({ on: document.activeElement.tagName.toLowerCase(), outline: getComputedStyle(document.activeElement).outlineStyle }));
 const looksEmpty = (page) =>
   page.evaluate((pattern) => document.body.innerText.match(new RegExp(pattern, "gi")), LOOKS_EMPTY);
 
@@ -100,10 +103,48 @@ async function failedLoad(context, path) {
   check(`${path}: failing again keeps the message`, api.loads > loadsBefore && !(await page.evaluate(() => window.alertGone)));
 
   api.mode = "ok";
-  await retry.click();
+  await retry.focus();
+  await page.keyboard.press("Enter");
   check(`${path}: one press loads the real data, without a page reload`, (await settled(rowsOn(page, path).waitFor())) && (await page.evaluate(() => window.sameLoad === true)));
   check(`${path}: then the message is gone and Export is on`, !(await alert.count()) && (await Promise.all(exports.map((b) => b.isEnabled()))).every(Boolean));
 
+  const { on } = await focus(page);
+  await page.keyboard.press("Tab");
+  const next = await page.evaluate(() => Boolean(document.activeElement.closest("main")));
+  check(`${path}: by keyboard, focus goes to the heading and Tab into the page`, on === "h1" && next, `focus on ${on}`);
+
+  await page.close();
+}
+
+// ── Focus when the keyboard was not used ────────────────────────────────────
+async function pointerRetry(context, name, press) {
+  const page = await newPage(context);
+  const api = await control(page, "fail");
+  await open(page, "/reports");
+  const retry = page.locator("main").getByRole("alert").getByRole("button");
+  await retry.waitFor();
+  api.mode = "ok";
+  await press(retry);
+  await rowsOn(page, "/reports").waitFor();
+  const { on, outline } = await focus(page);
+  check(`Try again by ${name}: focus goes to the heading, with no outline`, on === "h1" && outline === "none", `${on}, outline ${outline}`);
+  await page.close();
+}
+
+async function reconnect(context) {
+  const page = await newPage(context);
+  const api = await control(page, "fail");
+  await open(page, "/transactions");
+  const alert = page.locator("main").getByRole("alert");
+  // An earlier press that failed must not count once data arrives by itself.
+  await alert.getByRole("button").click();
+  await alert.getByText("Trying again…").waitFor();
+  await alert.getByText("Try again", { exact: true }).waitFor();
+  api.mode = "ok";
+  await page.evaluate(() => { dispatchEvent(new Event("offline")); dispatchEvent(new Event("online")); });
+  const loaded = await settled(rowsOn(page, "/transactions").waitFor());
+  const { on } = await focus(page);
+  check("Reconnecting loads the data by itself, and does not move focus", loaded && on !== "h1", `loaded ${loaded}, focus on ${on}`);
   await page.close();
 }
 
@@ -159,6 +200,7 @@ async function slowLoad(context, path) {
   await rowsOn(page, path).waitFor();
   const { sawEmpty, sawLoading } = await page.evaluate(() => ({ sawEmpty: window.sawEmpty, sawLoading: window.sawLoading }));
   check(`${path}: a slow load says it is loading, and never looks empty`, sawLoading && !sawEmpty.length, sawEmpty[0]);
+  check(`${path}: a first load does not move focus`, (await focus(page)).on === "body");
   await page.close();
 }
 
@@ -190,6 +232,20 @@ async function analytics(context) {
   };
 }
 
+/** Scrolls by `distance` px with a real finger drag, which Playwright has no call for. */
+async function swipeUp(page, distance) {
+  const cdp = await page.context().newCDPSession(page);
+  const at = (y) => [{ x: 60, y }];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(500) });
+  for (let moved = 20; moved <= distance; moved += 20) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(500 - moved) });
+    await page.waitForTimeout(16);
+  }
+  await page.waitForTimeout(200); // hold still, or the page glides on and swallows the next tap
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+}
+
 async function touchHints(state, focusOnTap) {
   const context = await browser.newContext({ storageState: state, viewport: PHONE, hasTouch: true, isMobile: true });
   // iPhones do not focus a tapped button. Chromium does, unless told not to.
@@ -208,6 +264,29 @@ async function touchHints(state, focusOnTap) {
   await icon.tap();
   await other.tap();
   check(`${name}: tapping another icon swaps the hints`, (await hints()) === 1 && (await page.getByRole("tooltip").innerText()).startsWith("Spending charged"));
+
+  // The last hint opens under the chat button, and has to be scrolled clear.
+  const last = page.getByRole("button", { name: "What is this?" }).last();
+  await last.tap();
+  const covered = () =>
+    page.evaluate(() => {
+      const box = document.querySelector('[role="tooltip"]').getBoundingClientRect();
+      const chat = document.querySelector('[aria-label="Open AI assistant"]').getBoundingClientRect();
+      return box.bottom > chat.top && box.right > chat.left && box.top < chat.bottom;
+    });
+  const before = await covered();
+  await swipeUp(page, 200);
+  const stillOpen = (await hints()) === 1;
+  const scrolled = await page.locator("main").evaluate((el) => el.scrollTop);
+  check(`${name}: scrolling keeps the hint open and moves it clear of the chat button`, before && stillOpen && scrolled > 50 && !(await covered()), `covered before ${before}, open ${stillOpen}, scrolled ${scrolled}px`);
+  if (!stillOpen) await last.tap();
+  await last.tap();
+  const second = await hints();
+  await last.tap();
+  const third = await hints();
+  await page.getByText("Monthly Overview").tap();
+  check(`${name}: after scrolling, a second tap or a tap elsewhere closes it`, second === 0 && third === 1 && (await hints()) === 0, `${second} open after the second tap, ${third} after the third`);
+  if (!focusOnTap) await pointerRetry(context, "a tap that does not focus it", (button) => button.tap());
   await context.close();
 }
 
@@ -234,6 +313,17 @@ async function mouseAndKeyboardHints(context) {
   check("Keyboard: Tab moves the hint to the next icon", (await hints()) === 1);
   await page.keyboard.press("Tab"); // past the last icon
   check("Keyboard: Tab past the icons hides it", (await hints()) === 0);
+
+  await icon.hover();
+  await page.mouse.down();
+  await page.mouse.move(400, 5);
+  await page.mouse.up();
+  await page.locator("main select").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab"); // the icon that was pressed is the second one
+  const opened = (await hints()) === 1 && (await icon.evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Enter");
+  check("After a mouse press dragged off the icon, one Enter closes its hint", opened && (await hints()) === 0, `opened ${opened}`);
   await page.close();
 }
 
@@ -254,9 +344,9 @@ try {
   };
   const outcomes = await Promise.allSettled([
     ...PAGES.flatMap((path) => [failedLoad(context, path), oneByOne(path)]),
-    touchHints(state, true),
+    touchHints(state, true).then(() => reconnect(context)),
     touchHints(state, false),
-    mouseAndKeyboardHints(context),
+    mouseAndKeyboardHints(context).then(() => pointerRetry(context, "mouse", (button) => button.click())),
   ]);
   for (const o of outcomes) if (o.status === "rejected") check("The check ran to the end", false, String(o.reason?.message ?? o.reason).split("\n")[0]);
 

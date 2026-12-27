@@ -5,7 +5,11 @@ import { useTransactions } from "@/hooks/useTransactions";
 import UploadPDFModal from "./UploadPDFModal";
 import { downloadExport } from "@/lib/csv-import";
 
-export default function DashboardHeader() {
+interface Props {
+  headingRef: React.RefObject<HTMLHeadingElement | null>;
+}
+
+export default function DashboardHeader({ headingRef }: Props) {
   const { data: savedTransactions = [], loading, loadFailed } = useTransactions();
   // Uploads go through the shared modal so every file — PDF or CSV — is
   // reviewed and editable before anything is saved.
@@ -24,7 +28,7 @@ export default function DashboardHeader() {
       `}</style>
       <div className="flex items-start justify-between max-lg:flex-wrap max-lg:gap-4">
         <div>
-          <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+          <h1 ref={headingRef} tabIndex={-1} style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
             Bank Statement Dashboard
           </h1>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
