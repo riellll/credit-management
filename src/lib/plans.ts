@@ -39,6 +39,30 @@ export const CHAT_LIMITS: Record<PlanId, ChatLimits> = {
 };
 
 /**
+ * Total AI messages ALL free accounts may send per day, combined.
+ *
+ * The per-account free limit above is not a spend cap on its own: anyone with
+ * N Google accounts gets N times that allowance, and every free message goes
+ * to the paid Claude API. This shared counter is what bounds the daily bill
+ * from free accounts, the same way DEMO_GLOBAL_CHAT_DAILY_CAP does for demo
+ * sandboxes. Pro accounts are deliberately outside it: a paying customer
+ * should not lose the assistant because someone farmed free accounts, and
+ * each Pro account is bounded by its own limit and an identity that paid.
+ *
+ * The default of 200 is sized to a ~$30/month Anthropic spend limit at a
+ * normal message's ~$0.005. 0 shuts free-account chat off entirely, so the
+ * minimum accepted value is 0, not 1.
+ */
+export function freeGlobalChatDailyCap(): number {
+  const raw = process.env.FREE_GLOBAL_CHAT_DAILY_CAP;
+  const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : 200;
+}
+
+/** The single ChatUsage key every free account increments in common. */
+export const FREE_GLOBAL_USAGE_KEY = '__free_global__';
+
+/**
  * Price in integer centavos — PayMongo takes no decimals (39900 = PHP 399.00).
  *
  * The default is the real list price, not a placeholder: a missing env var

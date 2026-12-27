@@ -44,16 +44,39 @@ async function fetchTransactions(): Promise<SavedTransaction[]> {
  * Shared, cached transaction list scoped to the signed-in user.
  * All dashboard pages read from the same cache, so a single fetch is shared
  * and mutations that invalidate `transactionsKey(userId)` update every consumer.
+ *
+ * `data` is undefined until a load succeeds. Check `loading` and `loadFailed`
+ * before treating that as an empty account, or a failed load reads as ₱0.
  */
 export function useTransactions() {
   const { data: session } = useSession();
   const userId = session?.user?.id;
 
-  return useQuery({
+  const { data, errorUpdateCount, isRefetchError, isFetching, refetch } = useQuery({
     queryKey: transactionsKey(userId),
     queryFn: fetchTransactions,
     enabled: !!userId,
+    // By default an offline load waits, unfinished, for the connection. This
+    // makes it fail like any other, so the page can say so. It also turns off
+    // the refetch on reconnecting, which is still wanted.
+    networkMode: "always",
+    refetchOnReconnect: true,
   });
+
+  // Not `isError`, which goes back to false while trying again. Counting the
+  // failures keeps the message up until a load succeeds. A failed refresh is
+  // `refreshFailed` instead: the data already on screen is still worth showing.
+  const loadFailed = data === undefined && errorUpdateCount > 0;
+
+  return {
+    data,
+    loading: data === undefined && !loadFailed,
+    loadFailed,
+    // With data on screen, this stays true while trying again.
+    refreshFailed: isRefetchError,
+    isFetching,
+    refetch,
+  };
 }
 
 /** Invalidate the transaction list so every `useTransactions` consumer refetches. */

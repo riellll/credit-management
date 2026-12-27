@@ -1,21 +1,16 @@
 ---
 name: review
-description: Review a pull request or the current diff against this repository's review checklist - authorization and tenant scoping, webhook safety, TypeScript strictness, and Next.js App Router correctness. Use when asked to review a PR or diff in this repo, and invoked automatically by .github/workflows/claude-review.yml on every pull request.
-allowed-tools: Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git status:*), mcp__github_inline_comment__create_inline_comment
+description: Review a pull request or the current diff against this repository's review checklist - authorization and tenant scoping, webhook safety, TypeScript strictness, and Next.js App Router correctness. Use when asked to review a PR or diff in this repo, and always before opening a pull request (the pr skill calls it).
+allowed-tools: Read, Grep, Glob, Bash(git diff:*), Bash(git log:*), Bash(git status:*)
 ---
 
 # Review
 
 Review changes against the checklist below, which is the same one a human
-follows (`CONTRIBUTING.md` §4). Runs in two contexts:
-
-- **Locally** — the user asks for a review. Report findings in chat.
-- **In CI** — `.github/workflows/claude-review.yml` invokes this skill on every
-  PR. Post findings as inline comments on the diff.
+follows (`CONTRIBUTING.md` §4). It runs in Claude Code, not in GitHub Actions:
+no workflow reviews a PR, so a branch nobody ran this on has not been reviewed.
 
 ## Getting the diff
-
-In CI the repository is checked out and PR context is in the prompt. Locally:
 
 ```bash
 git diff main...HEAD          # whole branch vs main
@@ -36,6 +31,28 @@ the same volume gets ignored.
 
 Style is settled by ESLint. Do not comment on formatting, quote style, or
 import order.
+
+## Run it, do not only read it
+
+Reading misses what only shows up when the code runs. For anything the diff
+changes that a user or an API caller can reach, exercise it, **including the
+failure path**: the server erroring, the connection dropping, the wrong user
+asking. The login page once passed lint, types, build and a read-through while
+neither button showed an error offline.
+
+- Use the `run-app` skill for pages and `test-billing` for payments.
+- Test destructive routes on throwaway demo sandboxes, never on a real account,
+  and remove whatever the test created.
+- Say what you could not test. Google sign-in, for one, has to be done by hand.
+
+## Get a second reader for risky changes
+
+Whoever wrote the code is the wrong only reader of it. When the diff touches
+authentication, authorization, payments, webhooks, or anything that deletes or
+migrates data, also start a **fresh subagent** that has not seen the
+conversation. Give it the branch name and this skill, not your own conclusions,
+and tell it to review without editing. Verify each finding it returns before
+reporting it.
 
 ---
 
@@ -129,21 +146,13 @@ For anything reachable without a session (`src/app/api/webhooks/*`):
 
 ## Reporting
 
-**In CI** — post one inline comment per finding, anchored to the specific line,
-via `mcp__github_inline_comment__create_inline_comment`. Each comment states
-the problem, the input or state that triggers it, and a concrete fix. If
-nothing is worth flagging, post a single short summary comment saying so —
-silence is indistinguishable from a broken workflow.
-
-Prefix optional findings with `nit:` so the author can tell at a glance what
-blocks the merge and what does not.
-
-**Locally** — group findings by severity in chat, most severe first, with
-`file:line` references so the user can jump straight to each one.
+Group findings by severity in chat, most severe first, with `file:line`
+references so the user can jump straight to each one. Mark what blocks the merge
+and what does not, then say what was tested and what was not.
 
 ## What not to do
 
-- Do not approve or merge the PR. Review posts comments; a human decides.
+- Do not approve or merge the PR. Review reports; a human decides.
 - Do not push commits from this skill. Reporting and fixing are separate jobs.
 - Do not restate the diff back to the author. They wrote it.
 - Do not manufacture findings to look thorough. "No blocking issues found" is

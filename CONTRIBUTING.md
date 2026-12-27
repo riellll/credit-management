@@ -161,22 +161,17 @@ Every PR gets two passes.
 
 ### 4.1 Automated
 
-| Workflow                                                             | Gate                                            |
-| -------------------------------------------------------------------- | ----------------------------------------------- |
-| [`ci.yml`](.github/workflows/ci.yml)                                  | `lint`, `typecheck`, `build` must all pass       |
-| [`claude-review.yml`](.github/workflows/claude-review.yml)            | Claude reviews the diff and posts inline comments |
+[`ci.yml`](.github/workflows/ci.yml) runs on every PR: `lint`, `typecheck` and
+`build` must all pass. It does not read the code for mistakes.
 
-The Claude review runs the repo's own [`/review`](.claude/skills/review/SKILL.md)
-skill, so the checklist it applies is the same one a human follows and lives
-in version control next to the code it describes.
+Code review happens in Claude Code, before the PR is opened. Run the repo's
+[`/review`](.claude/skills/review/SKILL.md) skill on the branch; the
+[`/pr`](.claude/skills/pr/SKILL.md) skill does this as one of its steps. It can
+run the app and test what changed, which a review inside GitHub Actions could
+not. The result goes in the PR's **Review** section, because nothing on GitHub
+shows whether the step was skipped.
 
-It needs an `ANTHROPIC_API_KEY` (or `CLAUDE_CODE_OAUTH_TOKEN`) repository
-secret and the [Claude GitHub App](https://github.com/apps/claude) installed.
-Without a secret the job fails deliberately rather than passing, because a
-review job that reports success without reading any code is indistinguishable
-from real coverage.
-
-Treat its output as a **well-informed colleague, not an oracle**: verify each
+Treat the review as a **well-informed colleague, not an oracle**: verify each
 finding against the code before acting. It is good at the mechanical checks
 that are easy to miss under deadline — a missing `requireSession()`, a query
 not scoped by `user_id`, an `any` that slipped past strict mode. It is weaker

@@ -20,10 +20,9 @@ type SavedTransaction = {
 
 interface Props {
   savedTransactions: SavedTransaction[];
-  loading: boolean;
 }
 
-export default function TransactionTable({ savedTransactions, loading }: Props) {
+export default function TransactionTable({ savedTransactions }: Props) {
   // All flattened with source name
   type FlatTx = Tx & { source: string; sourceId: string };
   const allTxs: FlatTx[] = savedTransactions.flatMap((s) =>
@@ -72,12 +71,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
         </div>
       </div>
 
-      {loading ? (
-        <div className="p-8 flex items-center justify-center">
-          <div className="w-5 h-5 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
-          <span className="ml-2" style={{ fontSize: "13px", color: "var(--text-secondary)" }}>Loading...</span>
-        </div>
-      ) : allTxs.length === 0 ? (
+      {allTxs.length === 0 ? (
         <div className="p-8 flex flex-col items-center gap-2">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#D1D5DB" strokeWidth="1.5">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -87,7 +81,7 @@ export default function TransactionTable({ savedTransactions, loading }: Props) 
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full">
+          <table className="w-full whitespace-nowrap">
             <thead>
               <tr style={{ borderBottom: "1px solid var(--border-base)" }}>
                 {["Transaction", "Date", "Post Date", "Source", "Amount"].map((col) => (

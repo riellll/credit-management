@@ -53,3 +53,6 @@ next-env.d.ts
 
 # personal Claude Code permission grants (shared config lives in .claude/skills)
 .claude/settings.local.json
+
+# real bank statement paths and totals for scripts/verify-upload-flow.mjs (never commit)
+/scripts/upload-cases.local.json

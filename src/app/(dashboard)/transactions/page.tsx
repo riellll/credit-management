@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation } from "@tanstack/react-query";
 import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { useSession } from "@/lib/auth-client";
+import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
+import RefreshErrorNotice from "@/components/dashboard/RefreshErrorNotice";
 import { spendOf, spendByType, statementTypeLabel, isWithinLastDays, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
 
 type Tx = {
@@ -32,7 +34,8 @@ export default function TransactionsPage() {
   const queryClient = useQueryClient();
   const { data: session } = useSession();
   const userId = session?.user?.id;
-  const { data: savedTransactions = [], isLoading: loading } = useTransactions();
+  const { data: savedTransactions = [], loading, loadFailed, refreshFailed, isFetching, refetch } = useTransactions();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | StatementType>("all");
   const [lastThirtyDays, setLastThirtyDays] = useState(false);
@@ -111,21 +114,26 @@ export default function TransactionsPage() {
         }
       `}</style>
 
-      <main className="flex-1 overflow-y-auto">
-        <div className="max-w-[900px] mx-auto px-6 py-6">
+      <main className="flex-1 overflow-y-auto has-data-refresh-failed:scroll-pt-32">
+        <div className="max-w-[900px] mx-auto px-6 py-6 pb-24">
 
           {/* Header */}
           <div className="mb-6" style={{ animation: "fadeInUp 0.5s ease-out both" }}>
-            <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+            <h1 ref={headingRef} tabIndex={-1} className="w-fit" style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
               Transactions
             </h1>
             <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-              {loading ? "Loading..." : `${allTxs.length} total transactions across ${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""}`}
+              {loadFailed ? "Your statements are unavailable right now" : loading ? "Loading..." : `${allTxs.length} total transactions across ${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""}`}
             </p>
           </div>
 
+          <RefreshErrorNotice refreshFailed={refreshFailed} onRetry={refetch} retrying={isFetching} headingRef={headingRef} />
+          {loadFailed ? (
+            <LoadErrorPanel onRetry={refetch} retrying={isFetching} headingRef={headingRef} />
+          ) : (
+          <>
           {/* Summary cards */}
-          <div className="grid grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
             {[
               { label: "Total Spend", value: fmt(totalSpend), color: "#F4A13A", bg: "rgba(244,161,58,0.08)" },
               { label: "On Credit Card", value: fmt(bySource.credit_card), color: "#36B76B", bg: "rgba(54,183,107,0.08)" },
@@ -146,12 +154,12 @@ export default function TransactionsPage() {
 
           {/* Search + filter bar */}
           <div
-            className="flex items-center gap-3 mb-4"
+            className="flex items-center gap-3 mb-4 max-lg:flex-wrap"
             style={{ animation: "fadeInUp 0.5s ease-out 0.1s both" }}
           >
             {/* Search */}
             <div
-              className="flex items-center gap-2 flex-1 px-3 py-2 rounded-lg"
+              className="flex items-center gap-2 flex-1 px-3 py-2 rounded-lg max-sm:basis-full"
               style={{ border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2">
@@ -214,12 +222,14 @@ export default function TransactionsPage() {
             </div>
 
             {/* Result count */}
-            <span
-              className="px-2 py-1 rounded"
-              style={{ fontSize: "11px", fontWeight: 500, color: "#36B76B", backgroundColor: "rgba(54,183,107,0.1)", whiteSpace: "nowrap" }}
-            >
-              {filtered.length} results
-            </span>
+            {!loading && (
+              <span
+                className="px-2 py-1 rounded"
+                style={{ fontSize: "11px", fontWeight: 500, color: "#36B76B", backgroundColor: "rgba(54,183,107,0.1)", whiteSpace: "nowrap" }}
+              >
+                {filtered.length} results
+              </span>
+            )}
           </div>
 
           {/* Table */}
@@ -252,13 +262,13 @@ export default function TransactionsPage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full whitespace-nowrap">
                   <thead>
                     <tr style={{ borderBottom: "1px solid var(--border-base)" }}>
                       {["Transaction", "Statement", "Date", "Post Date", "Source", "Amount", ""].map((col) => (
                         <th
                           key={col}
-                          className="px-5 py-3 text-left"
+                          className="px-2.5 py-3 text-left"
                           style={{ fontSize: "11px", fontWeight: 600, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.05em" }}
                         >
                           {col}
@@ -282,7 +292,7 @@ export default function TransactionsPage() {
                           onMouseEnter={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "var(--surface-hover)")}
                           onMouseLeave={(e) => ((e.currentTarget as HTMLTableRowElement).style.backgroundColor = "transparent")}
                         >
-                          <td className="px-5 py-3">
+                          <td className="px-2.5 py-3">
                             <div className="flex items-center gap-2">
                               <div
                                 className="flex items-center justify-center shrink-0"
@@ -292,26 +302,26 @@ export default function TransactionsPage() {
                                   <path d="M20 11H4M20 7H4M7 21V4a1 1 0 0 1 1-1h4a1 1 0 0 1 0 12H7" />
                                 </svg>
                               </div>
-                              <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-primary)" }} className="truncate max-w-[180px]">
+                              <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-primary)" }} className="truncate max-w-[180px] lg:max-xl:max-w-[140px]">
                                 {tx.title}
                               </span>
                             </div>
                           </td>
-                          <td className="px-5 py-3">
-                            <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }} className="truncate max-w-[120px] block">{tx.source}</span>
+                          <td className="px-2.5 py-3">
+                            <span style={{ fontSize: "11px", color: "var(--text-tertiary)" }} className="truncate max-w-[120px] lg:max-xl:max-w-[100px] block">{tx.source}</span>
                           </td>
-                          <td className="px-5 py-3">
+                          <td className="px-2.5 py-3">
                             <span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-secondary)" }}>{tx.date ?? "—"}</span>
                           </td>
-                          <td className="px-5 py-3">
+                          <td className="px-2.5 py-3">
                             <span style={{ fontSize: "12px", color: "var(--text-tertiary)" }}>{tx.post ?? "—"}</span>
                           </td>
-                          <td className="px-5 py-3">
+                          <td className="px-2.5 py-3">
                             <span style={{ fontSize: "11px", fontWeight: 600, color: typeColor, backgroundColor: typeBg, padding: "2px 8px", borderRadius: "4px" }}>
                               {typeLabel}
                             </span>
                           </td>
-                          <td className="px-5 py-3">
+                          <td className="px-2.5 py-3">
                             <span style={{ fontSize: "12px", fontWeight: 600, color: typeof tx.amount === "number" ? "var(--text-primary)" : "var(--text-tertiary)" }}>
                               {typeof tx.amount === "number"
                                 ? `₱${Math.abs(tx.amount).toFixed(2)}`
@@ -401,6 +411,8 @@ export default function TransactionsPage() {
                 </button>
               </div>
             </div>
+          )}
+          </>
           )}
         </div>
       </main>

@@ -1,10 +1,11 @@
 import mongoose, { Schema, Model } from 'mongoose';
 
 /**
- * Tracks AI chat usage per user, per time period, for rate limiting.
- * One document per (user_id, period). `period` is either:
- *   - "day:YYYY-MM-DD"  → daily counter
- *   - "month:YYYY-MM"   → monthly counter
+ * Tracks AI chat and PDF upload usage per user, per time period, for rate
+ * limiting. One document per (user_id, period). `period` is one of:
+ *   - "day:YYYY-MM-DD"         → daily AI messages
+ *   - "month:YYYY-MM"          → monthly AI messages
+ *   - "upload-day:YYYY-MM-DD"  → daily PDF uploads
  */
 export interface IChatUsage {
   user_id: string;

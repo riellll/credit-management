@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
 import { spendOf, spendByType, type StatementType } from "@/lib/transactions";
 
@@ -84,15 +84,9 @@ function buildDerivedData(allTxs: Tx[]) {
     if (tx.type === "credit_card") card[m] += spendOf(tx.amount);
     else own[m] += spendOf(tx.amount);
   }
-  const hasData = card.some((v) => v > 0) || own.some((v) => v > 0);
-  const monthlyData = hasData
-    ? { card, own }
-    : {
-        card: [2100, 1900, 2300, 2000, 2500, 2100, 2400, 2300, 2000, 2200, 2600, 2800],
-        own:  [1100, 1250, 980, 1400, 1150, 1320, 1050, 1480, 1230, 1100, 1390, 1210],
-      };
+  const hasMonthlyData = card.some((v) => v > 0) || own.some((v) => v > 0);
 
-  return { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData };
+  return { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData: { card, own }, hasMonthlyData };
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -137,19 +131,56 @@ function RingChart({ card, own }: { card: number; own: number }) {
 }
 
 /** Small ⓘ affordance that reveals a short explanation on hover / focus / tap. */
-function InfoDot({ text, align = "right" }: { text: string; align?: "left" | "right" }) {
+function InfoDot({ text, flipOnPhone = false }: { text: string; flipOnPhone?: boolean }) {
   const [open, setOpen] = useState(false);
+  const wrapperRef = useRef<HTMLSpanElement>(null);
+  // What pressed the button last; null for a key press. Read from the press
+  // because `click` does not say in every browser.
+  const pressedWith = useRef<string | null>(null);
+
+  // Not left to `onBlur`: iPhones never focus a tapped button, so there would
+  // be no blur to close the hint. And `pointerup`, not `pointerdown`: a finger
+  // that scrolls the page ends in `pointercancel`, so the hint stays open and
+  // can be moved clear of whatever covers it.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerUp = (e: PointerEvent) => {
+      if (!wrapperRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerup", onPointerUp);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerup", onPointerUp);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
     <span
+      ref={wrapperRef}
       style={{ position: "relative", display: "inline-flex" }}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      // Only a real mouse hovers. A tap also sends enter and leave events.
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") setOpen(true); }}
+      onPointerLeave={(e) => { if (e.pointerType === "mouse") setOpen(false); }}
     >
       <button
         type="button"
         aria-label="What is this?"
-        onClick={() => setOpen((v) => !v)}
-        onFocus={() => setOpen(true)}
+        onPointerDown={(e) => { pressedWith.current = e.pointerType; }}
+        // A mouse press dragged off the icon never becomes a click to clear this.
+        onKeyDown={() => { pressedWith.current = null; }}
+        onClick={() => {
+          // Hovering has already opened it, so a mouse click must not close it.
+          const mouse = pressedWith.current === "mouse";
+          pressedWith.current = null;
+          setOpen((v) => mouse || !v);
+        }}
+        // Keyboard focus only. A tap can focus too, just before its click, and
+        // the click would then close what the focus had opened.
+        onFocus={(e) => { if (e.currentTarget.matches(":focus-visible")) setOpen(true); }}
         onBlur={() => setOpen(false)}
         style={{
           display: "inline-flex",
@@ -173,10 +204,11 @@ function InfoDot({ text, align = "right" }: { text: string; align?: "left" | "ri
       {open && (
         <span
           role="tooltip"
+          // In a left-hand card on a phone, opening leftwards runs off the screen.
+          className={flipOnPhone ? "right-0 max-sm:left-0 max-sm:right-auto" : "right-0"}
           style={{
             position: "absolute",
             top: "calc(100% + 6px)",
-            [align]: 0,
             width: "190px",
             padding: "8px 10px",
             fontSize: "11px",
@@ -233,7 +265,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
     });
   }, [everyTx, view, month]);
 
-  const { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData } = useMemo(
+  const { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData, hasMonthlyData } = useMemo(
     () => buildDerivedData(filteredTxs),
     [filteredTxs]
   );
@@ -332,7 +364,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
       </div>
 
       {/* Top row: ring chart + key stats */}
-      <div className="grid grid-cols-3 gap-4 mb-5" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
         {/* Ring chart card */}
         <div
           className="p-5 rounded-xl flex flex-col items-center justify-center"
@@ -355,13 +387,13 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         </div>
 
         {/* Stat cards */}
-        <div className="col-span-2 grid grid-cols-2 gap-4">
+        <div className="md:col-span-2 grid grid-cols-2 gap-4">
           {[
             { label: "Total Spend", value: fmt(totalSpend), sub: `${allTxs.filter(t => spendOf(t.amount) > 0).length} transactions`, color: "#F4A13A", info: "Everything you spent across the selected source and month." },
             { label: "On Credit Card", value: fmt(cardTotal), sub: "borrowed", color: "#36B76B", info: "Spending charged to a credit card — money you owe rather than money you had." },
             { label: "Card Share", value: `${cardShare.toFixed(1)}%`, sub: "of total spend", color: cardShare >= 50 ? "#F4A13A" : "#36B76B", info: "Proportion of your spending that went on a credit card rather than a wallet or cash." },
             { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6", info: "The category you spent the most on, with the amount that went to it." },
-          ].map((s) => (
+          ].map((s, i) => (
             <div
               key={s.label}
               className="p-4 rounded-xl"
@@ -369,7 +401,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             >
               <div className="flex items-center justify-between" style={{ marginBottom: "6px" }}>
                 <p style={{ fontSize: "11px", fontWeight: 500, color: "var(--text-secondary)" }}>{s.label}</p>
-                <InfoDot text={s.info} />
+                <InfoDot text={s.info} flipOnPhone={i % 2 === 0} />
               </div>
               <p style={{ fontSize: "20px", fontWeight: 700, color: s.color, letterSpacing: "-0.03em", lineHeight: 1 }}>{s.value}</p>
               <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "4px" }}>{s.sub}</p>
@@ -383,7 +415,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         className="p-5 rounded-xl mb-5"
         style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)", animation: "fadeInUp 0.5s ease-out 0.15s both" }}
       >
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center justify-between mb-5 max-lg:flex-wrap max-lg:gap-3">
           <div>
             <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Monthly Overview</p>
             <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>Spend by month, split by source</p>
@@ -400,6 +432,11 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           </div>
         </div>
 
+        {!hasMonthlyData ? (
+          <p style={{ fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", padding: "24px 0" }}>
+            No spend data for the selected filters yet.
+          </p>
+        ) : (
         <div className="flex gap-3">
           {/* Y-axis */}
           <div className="flex flex-col justify-between pb-6" style={{ height: `${chartH + 24}px` }}>
@@ -416,10 +453,11 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                 const cardH = Math.max(3, (monthlyData.card[i] / maxMonthly) * chartH);
                 const ownH = Math.max(3, (monthlyData.own[i] / maxMonthly) * chartH);
                 return (
-                  <div key={month} className="flex-1 flex items-end justify-center gap-[2px]">
+                  <div key={month} className="flex-1 min-w-0 flex items-end justify-center gap-[2px]">
                     <div
+                      className="w-full max-w-[10px]"
                       style={{
-                        width: "10px", height: `${cardH}px`,
+                        height: `${cardH}px`,
                         backgroundColor: "#36B76B", borderRadius: "2px 2px 0 0",
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.2 + i * 0.05}s both`,
@@ -427,8 +465,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                       title={`${month} credit card: ${fmt(monthlyData.card[i])}`}
                     />
                     <div
+                      className="w-full max-w-[10px]"
                       style={{
-                        width: "10px", height: `${ownH}px`,
+                        height: `${ownH}px`,
                         backgroundColor: "#F4A13A", borderRadius: "2px 2px 0 0",
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.25 + i * 0.05}s both`,
@@ -448,6 +487,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* Spending by category */}

@@ -1,8 +1,9 @@
 import { mongo } from 'mongoose';
 import connectDB from '@/lib/mongodb';
 import ChatUsage from '@/models/ChatUsage';
+import { isDemoUser } from '@/services/demo.service';
 import { getUserPlan } from '@/services/payment.service';
-import { CHAT_LIMITS, type PlanId } from '@/lib/plans';
+import { CHAT_LIMITS, FREE_GLOBAL_USAGE_KEY, freeGlobalChatDailyCap, type PlanId } from '@/lib/plans';
 import { DEMO_GLOBAL_USAGE_KEY, demoGlobalChatDailyCap } from '@/lib/demo';
 
 export type QuotaResult =
@@ -23,76 +24,67 @@ function isDuplicateKeyError(error: unknown): boolean {
 }
 
 /**
- * Takes one message from the allowance every demo sandbox shares today.
- * Returns false once the cap is reached.
+ * Atomically takes one unit from the (key, period) counter if it is below
+ * `cap`. Returns the new count, or null when the cap is already reached.
  *
- * Unlike the per-user counters, this cannot be check-then-increment: the
- * counter is shared by every sandbox, so N concurrent requests at cap - 1
- * would all read "one left" and overshoot by N — and N is whatever someone
- * scripting sandboxes chooses. Here the cap is part of the update's filter, so
+ * This cannot be check-then-increment: N concurrent requests at cap - 1 would
+ * all read "one left" and overshoot by N — and N is whatever someone firing
+ * parallel requests chooses. Here the cap is part of the update's filter, so
  * the comparison and the increment happen on the same document atomically.
  *
  * At the cap the filter matches nothing and the upsert tries to insert a
  * second (user_id, period) row, which the unique index rejects — that
  * rejection is the "no slots left" signal. The one retry covers the other way
- * to get it: two requests racing to create the day's first row, where the
+ * to get it: two requests racing to create the period's first row, where the
  * loser should simply increment the row the winner just made.
  */
-async function claimDemoGlobalSlot(dayKey: string): Promise<boolean> {
-  const cap = demoGlobalChatDailyCap();
-  if (cap <= 0) return false;
-
-  const claim = () =>
-    ChatUsage.updateOne(
-      { user_id: DEMO_GLOBAL_USAGE_KEY, period: dayKey, count: { $lt: cap } },
-      { $inc: { count: 1 } },
-      { upsert: true }
-    );
+async function claimSlot(key: string, period: string, cap: number): Promise<number | null> {
+  if (cap <= 0) return null;
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
-      await claim();
-      return true;
+      const doc = await ChatUsage.findOneAndUpdate(
+        { user_id: key, period, count: { $lt: cap } },
+        { $inc: { count: 1 } },
+        { upsert: true, returnDocument: 'after' }
+      ).lean();
+      return doc?.count ?? 1;
     } catch (error) {
       if (!isDuplicateKeyError(error)) throw error;
     }
   }
-  return false;
+  return null;
+}
+
+/** Gives back a unit taken by claimSlot when a later check refuses the request. */
+async function releaseSlot(key: string, period: string): Promise<void> {
+  await ChatUsage.updateOne({ user_id: key, period, count: { $gt: 0 } }, { $inc: { count: -1 } });
 }
 
 /**
- * Checks the user's current daily and monthly chat usage and, if within limits,
- * increments both counters. Returns whether the request is allowed.
+ * Takes one message from the user's daily and monthly allowance, and for a demo
+ * sandbox or a free account from the allowance its whole plan shares today.
+ * Returns whether the request is allowed.
  *
  * Limits depend on the user's plan: free users get the base allowance, users who
  * bought the one-time Pro upgrade get the higher one. Usage counters are shared
  * across plans, so an upgrade mid-month immediately raises the ceiling on the
  * counts already recorded rather than resetting them.
  *
- * Check-then-increment (not atomic across the two reads) is acceptable here:
- * the worst case is a single extra message during a race, which the Anthropic
- * console spend cap still backstops. The demo-wide counter is the exception —
- * see claimDemoGlobalSlot.
+ * Each counter is claimed atomically (see claimSlot). When a later counter
+ * refuses, the ones already claimed are released, so a refused request costs
+ * nothing against the allowance.
  */
 export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
   await connectDB();
   const { dayKey, monthKey } = periodKeys();
 
-  const [plan, docs] = await Promise.all([
-    getUserPlan(userId),
-    ChatUsage.find({
-      user_id: userId,
-      period: { $in: [dayKey, monthKey] },
-    }).lean(),
-  ]);
-
+  const plan = await getUserPlan(userId);
   const limits = CHAT_LIMITS[plan];
   const canUpgrade = plan === 'free';
 
-  const dayCount = docs.find((d) => d.period === dayKey)?.count ?? 0;
-  const monthCount = docs.find((d) => d.period === monthKey)?.count ?? 0;
-
-  if (dayCount >= limits.daily) {
+  const dayCount = await claimSlot(userId, dayKey, limits.daily);
+  if (dayCount === null) {
     return {
       allowed: false,
       plan,
@@ -104,7 +96,9 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
     };
   }
 
-  if (monthCount >= limits.monthly) {
+  const monthCount = await claimSlot(userId, monthKey, limits.monthly);
+  if (monthCount === null) {
+    await releaseSlot(userId, dayKey);
     return {
       allowed: false,
       plan,
@@ -120,29 +114,79 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
   // create N sandboxes gets N times that allowance, and sandbox creation is
   // public. This shared counter is what actually bounds the daily Anthropic
   // bill, no matter how many sandboxes exist.
-  if (plan === 'demo') {
-    if (!(await claimDemoGlobalSlot(dayKey))) {
-      return {
-        allowed: false,
-        plan,
-        reason: 'daily',
-        upgradable: false,
-        message:
-          "The demo's shared daily AI allowance is used up for today. It resets at midnight UTC — " +
-          'sign in with Google for your own account and full limits.',
-      };
-    }
+  if (plan === 'demo' && (await claimSlot(DEMO_GLOBAL_USAGE_KEY, dayKey, demoGlobalChatDailyCap())) === null) {
+    await Promise.all([releaseSlot(userId, dayKey), releaseSlot(userId, monthKey)]);
+    return {
+      allowed: false,
+      plan,
+      reason: 'daily',
+      upgradable: false,
+      message:
+        "The demo's shared daily AI allowance is used up for today. It resets at midnight UTC — " +
+        'sign in with Google for your own account and full limits.',
+    };
   }
 
-  await Promise.all([
-    ChatUsage.updateOne({ user_id: userId, period: dayKey }, { $inc: { count: 1 } }, { upsert: true }),
-    ChatUsage.updateOne({ user_id: userId, period: monthKey }, { $inc: { count: 1 } }, { upsert: true }),
-  ]);
+  // Same reasoning for free accounts: N Google accounts buy N allowances, so
+  // this shared counter is what bounds the daily Claude bill from free usage.
+  // Pro is outside it (see freeGlobalChatDailyCap), which is also why a free
+  // user refused here is told an upgrade would get them through.
+  if (plan === 'free' && (await claimSlot(FREE_GLOBAL_USAGE_KEY, dayKey, freeGlobalChatDailyCap())) === null) {
+    await Promise.all([releaseSlot(userId, dayKey), releaseSlot(userId, monthKey)]);
+    return {
+      allowed: false,
+      plan,
+      reason: 'daily',
+      upgradable: true,
+      message:
+        "Today's free AI allowance, shared by all free accounts, is used up. It resets at " +
+        "midnight UTC — or upgrade to Pro, which isn't affected by this limit.",
+    };
+  }
 
   return {
     allowed: true,
     plan,
-    dailyRemaining: limits.daily - dayCount - 1,
-    monthlyRemaining: limits.monthly - monthCount - 1,
+    dailyRemaining: limits.daily - dayCount,
+    monthlyRemaining: limits.monthly - monthCount,
+  };
+}
+
+/**
+ * PDFs one account may send to the parser per UTC day. Free and Pro share a
+ * number because this guards against abuse and is not a feature to sell. Demo
+ * accounts get less because anyone can create one.
+ */
+const UPLOADS_PER_DAY = 50;
+const DEMO_UPLOADS_PER_DAY = 10;
+
+export type UploadQuotaResult =
+  | { allowed: true }
+  | { allowed: false; message: string; retryAfterSeconds: number };
+
+function secondsToNextUtcMidnight(now: Date): number {
+  const midnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return Math.ceil((midnight - now.getTime()) / 1000);
+}
+
+/**
+ * Takes one PDF upload from the user's daily allowance.
+ *
+ * The `upload-` prefix keeps this count apart from the AI message counts in
+ * the same collection. The unit is never released, even when the upload goes
+ * on to fail: otherwise a loop of broken files would be unlimited.
+ */
+export async function consumeUploadQuota(userId: string): Promise<UploadQuotaResult> {
+  await connectDB();
+  const now = new Date();
+  const limit = (await isDemoUser(userId)) ? DEMO_UPLOADS_PER_DAY : UPLOADS_PER_DAY;
+
+  if ((await claimSlot(userId, `upload-${periodKeys(now).dayKey}`, limit)) !== null) {
+    return { allowed: true };
+  }
+  return {
+    allowed: false,
+    message: `You've reached your daily limit of ${limit} PDF uploads. It resets at midnight UTC. You can still import a CSV.`,
+    retryAfterSeconds: secondsToNextUtcMidnight(now),
   };
 }
