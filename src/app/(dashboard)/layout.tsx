@@ -1,7 +1,10 @@
 "use client";
 
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Menu } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { redirect } from "next/navigation";
+import { redirect, usePathname } from "next/navigation";
+import BrandLogo from "@/components/BrandLogo";
 import LeftSidebar from "@/components/dashboard/LeftSidebar";
 import DemoBanner from "@/components/dashboard/DemoBanner";
 import AIAssistantPanel from "@/components/dashboard/AIAssistantPanel";
@@ -15,6 +18,13 @@ interface Props {
 
 export default function DashboardLayout({ children }: Props) {
   const { data: session, isPending } = useSession();
+  // Only used below `lg`, where the menu slides in instead of always showing.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  // The browser's Back button changes the page without touching the menu.
+  const pathname = usePathname();
+  useEffect(closeMenu, [pathname, closeMenu]);
 
   if (isPending) {
     return (
@@ -44,15 +54,41 @@ export default function DashboardLayout({ children }: Props) {
           className="flex flex-col h-screen overflow-hidden"
           style={{ backgroundColor: "var(--surface-subtle)", fontFamily: "var(--font-inter), Inter, sans-serif" }}
         >
-          {/* Renders null for everyone who is not in a demo sandbox. */}
-          <DemoBanner />
+          {/* Everything except the menu is inert while the menu is open, so
+              the keyboard and screen readers cannot reach the dimmed page. */}
+          <div inert={menuOpen}>
+            {/* Renders null for everyone who is not in a demo sandbox. */}
+            <DemoBanner />
+            <div
+              className="flex items-center gap-2 px-4 py-2 lg:hidden"
+              style={{ borderBottom: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
+            >
+              <button
+                ref={menuButtonRef}
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Open menu"
+                aria-expanded={menuOpen}
+                aria-controls="main-menu"
+                className="flex h-10 w-10 items-center justify-center rounded-lg -ml-2"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                <Menu size={20} aria-hidden="true" />
+              </button>
+              <BrandLogo />
+            </div>
+          </div>
           <div className="flex flex-1 overflow-hidden">
-            <LeftSidebar session={session} />
-            {children}
-            <AIAssistantPanel />
+            <LeftSidebar session={session} open={menuOpen} onClose={closeMenu} menuButtonRef={menuButtonRef} />
+            <div className="flex min-w-0 flex-1" inert={menuOpen}>
+              {children}
+              <AIAssistantPanel />
+            </div>
           </div>
         </div>
-        <AIChatBubble />
+        <div inert={menuOpen}>
+          <AIChatBubble />
+        </div>
       </AIChatProvider>
     </QueryProvider>
   );

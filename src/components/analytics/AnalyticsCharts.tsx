@@ -137,7 +137,7 @@ function RingChart({ card, own }: { card: number; own: number }) {
 }
 
 /** Small ⓘ affordance that reveals a short explanation on hover / focus / tap. */
-function InfoDot({ text, align = "right" }: { text: string; align?: "left" | "right" }) {
+function InfoDot({ text, flipOnPhone = false }: { text: string; flipOnPhone?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <span
@@ -173,10 +173,11 @@ function InfoDot({ text, align = "right" }: { text: string; align?: "left" | "ri
       {open && (
         <span
           role="tooltip"
+          // In a left-hand card on a phone, opening leftwards runs off the screen.
+          className={flipOnPhone ? "right-0 max-sm:left-0 max-sm:right-auto" : "right-0"}
           style={{
             position: "absolute",
             top: "calc(100% + 6px)",
-            [align]: 0,
             width: "190px",
             padding: "8px 10px",
             fontSize: "11px",
@@ -332,7 +333,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
       </div>
 
       {/* Top row: ring chart + key stats */}
-      <div className="grid grid-cols-3 gap-4 mb-5" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5" style={{ animation: "fadeInUp 0.5s ease-out 0.05s both" }}>
         {/* Ring chart card */}
         <div
           className="p-5 rounded-xl flex flex-col items-center justify-center"
@@ -355,13 +356,13 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         </div>
 
         {/* Stat cards */}
-        <div className="col-span-2 grid grid-cols-2 gap-4">
+        <div className="md:col-span-2 grid grid-cols-2 gap-4">
           {[
             { label: "Total Spend", value: fmt(totalSpend), sub: `${allTxs.filter(t => spendOf(t.amount) > 0).length} transactions`, color: "#F4A13A", info: "Everything you spent across the selected source and month." },
             { label: "On Credit Card", value: fmt(cardTotal), sub: "borrowed", color: "#36B76B", info: "Spending charged to a credit card — money you owe rather than money you had." },
             { label: "Card Share", value: `${cardShare.toFixed(1)}%`, sub: "of total spend", color: cardShare >= 50 ? "#F4A13A" : "#36B76B", info: "Proportion of your spending that went on a credit card rather than a wallet or cash." },
             { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6", info: "The category you spent the most on, with the amount that went to it." },
-          ].map((s) => (
+          ].map((s, i) => (
             <div
               key={s.label}
               className="p-4 rounded-xl"
@@ -369,7 +370,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             >
               <div className="flex items-center justify-between" style={{ marginBottom: "6px" }}>
                 <p style={{ fontSize: "11px", fontWeight: 500, color: "var(--text-secondary)" }}>{s.label}</p>
-                <InfoDot text={s.info} />
+                <InfoDot text={s.info} flipOnPhone={i % 2 === 0} />
               </div>
               <p style={{ fontSize: "20px", fontWeight: 700, color: s.color, letterSpacing: "-0.03em", lineHeight: 1 }}>{s.value}</p>
               <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "4px" }}>{s.sub}</p>
@@ -383,7 +384,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         className="p-5 rounded-xl mb-5"
         style={{ backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)", animation: "fadeInUp 0.5s ease-out 0.15s both" }}
       >
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center justify-between mb-5 max-lg:flex-wrap max-lg:gap-3">
           <div>
             <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Monthly Overview</p>
             <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>Spend by month, split by source</p>
@@ -416,10 +417,11 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                 const cardH = Math.max(3, (monthlyData.card[i] / maxMonthly) * chartH);
                 const ownH = Math.max(3, (monthlyData.own[i] / maxMonthly) * chartH);
                 return (
-                  <div key={month} className="flex-1 flex items-end justify-center gap-[2px]">
+                  <div key={month} className="flex-1 min-w-0 flex items-end justify-center gap-[2px]">
                     <div
+                      className="w-full max-w-[10px]"
                       style={{
-                        width: "10px", height: `${cardH}px`,
+                        height: `${cardH}px`,
                         backgroundColor: "#36B76B", borderRadius: "2px 2px 0 0",
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.2 + i * 0.05}s both`,
@@ -427,8 +429,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                       title={`${month} credit card: ${fmt(monthlyData.card[i])}`}
                     />
                     <div
+                      className="w-full max-w-[10px]"
                       style={{
-                        width: "10px", height: `${ownH}px`,
+                        height: `${ownH}px`,
                         backgroundColor: "#F4A13A", borderRadius: "2px 2px 0 0",
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.25 + i * 0.05}s both`,
