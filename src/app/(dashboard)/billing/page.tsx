@@ -3,6 +3,8 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { useBilling, billingKey } from "@/hooks/useBilling";
 import { useSession } from "@/lib/auth-client";
 import ExtendProModal from "@/components/dashboard/ExtendProModal";
@@ -22,7 +24,9 @@ function BillingContent() {
 
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [redirecting, setRedirecting] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  // Counts up on every "Check again", to start the poll below over.
+  const [checkRound, setCheckRound] = useState(0);
+  const [slowPayment, setSlowPayment] = useState(false);
   const [showExtendConfirm, setShowExtendConfirm] = useState(false);
 
   const returnStatus = params.get("status");
@@ -32,39 +36,47 @@ function BillingContent() {
   const isDemo = billing?.plan === "demo";
   const hasProFeatures = isPro || isDemo;
   const userId = session?.user?.id;
+  const awaitingPayment = returnStatus === "success" && Boolean(userId) && !hasProFeatures;
+  // Not while a payment may still land, or they could pay twice.
+  const payLocked = isDemo || awaitingPayment;
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   // The user lands back here the moment they pay, but the webhook that flips the
   // row travels separately and can arrive a beat later. Poll briefly rather than
-  // telling them the upgrade did not work.
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
+  // telling them the upgrade did not work. After 20 seconds, say that it is slow:
+  // silence reads as a failed payment, and invites a second one.
   useEffect(() => {
-    if (returnStatus !== "success" || isPro || !userId) return;
+    if (!awaitingPayment) return;
 
-    setConfirming(true);
+    setSlowPayment(false);
     let attempts = 0;
-    pollRef.current = setInterval(() => {
+    const poll = setInterval(() => {
       attempts += 1;
       queryClient.invalidateQueries({ queryKey: billingKey(userId) });
       if (attempts >= 10) {
-        if (pollRef.current) clearInterval(pollRef.current);
-        setConfirming(false);
+        clearInterval(poll);
+        setSlowPayment(true);
       }
     }, 2000);
 
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
-    };
-  }, [returnStatus, isPro, userId, queryClient]);
+    return () => clearInterval(poll);
+  }, [awaitingPayment, checkRound, userId, queryClient]);
 
-  // Once Pro lands, stop polling and drop the query string so a refresh is clean.
+  // Once Pro lands, drop the query string so a refresh is clean.
   useEffect(() => {
-    if (isPro && returnStatus) {
-      if (pollRef.current) clearInterval(pollRef.current);
-      setConfirming(false);
-      router.replace("/billing");
-    }
+    if (isPro && returnStatus) router.replace("/billing");
   }, [isPro, returnStatus, router]);
+
+  const handleCheckAgain = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // The button goes away while checking, which would send keyboard focus back
+    // to the top of the document. As in RetryButton, no outline after a tap.
+    const heading = headingRef.current;
+    if (heading) {
+      heading.style.outline = e.currentTarget.matches(":focus-visible") ? "" : "none";
+      heading.focus({ preventScroll: true });
+    }
+    setCheckRound((n) => n + 1);
+  };
 
   // A first purchase goes straight to PayMongo. An extension asks first: the
   // customer is already Pro, so the charge is optional and they should see the
@@ -98,7 +110,7 @@ function BillingContent() {
     <main className="flex-1 overflow-y-auto">
       <div className="max-w-[900px] mx-auto px-6 py-6 pb-24">
         <div className="mb-6">
-          <h1 style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
+          <h1 ref={headingRef} tabIndex={-1} className="w-fit" style={{ fontSize: "22px", fontWeight: 700, color: "var(--text-primary)", letterSpacing: "-0.025em", lineHeight: 1.2 }}>
             Billing
           </h1>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
@@ -111,21 +123,46 @@ function BillingContent() {
             className="mb-4 rounded-lg px-4 py-3"
             style={{ backgroundColor: "rgba(244, 161, 58, 0.1)", border: "1px solid rgba(244, 161, 58, 0.3)" }}
           >
-            <p style={{ fontSize: "13px", color: "#F4A13A" }}>
+            <p style={{ fontSize: "13px", color: "var(--text-primary)" }}>
               Checkout was cancelled — you have not been charged.
             </p>
           </div>
         )}
 
-        {confirming && (
+        {awaitingPayment && (
           <div
-            className="mb-4 rounded-lg px-4 py-3 flex items-center gap-3"
-            style={{ backgroundColor: "rgba(54, 183, 107, 0.1)", border: "1px solid rgba(54, 183, 107, 0.3)" }}
+            className="mb-4 rounded-lg px-4 py-3 flex flex-wrap items-center gap-3"
+            style={
+              slowPayment
+                ? { backgroundColor: "rgba(244, 161, 58, 0.1)", border: "1px solid rgba(244, 161, 58, 0.3)" }
+                : { backgroundColor: "rgba(54, 183, 107, 0.1)", border: "1px solid rgba(54, 183, 107, 0.3)" }
+            }
           >
-            <div className="w-4 h-4 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
-            <p style={{ fontSize: "13px", color: "#36B76B" }}>
-              Confirming your payment with PayMongo…
-            </p>
+            {/* One element for both messages: screen readers only announce text
+                added to a status element that was already there. */}
+            <div role="status" className="flex flex-1 items-center gap-3 max-sm:basis-full">
+              {slowPayment ? (
+                <>
+                  <TriangleAlert size={18} color="#F4A13A" aria-hidden="true" className="shrink-0" />
+                  <p style={{ fontSize: "13px", color: "var(--text-primary)", lineHeight: 1.5 }}>
+                    We haven&apos;t received confirmation of your payment yet. This can take a few minutes, so please
+                    don&apos;t pay again.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="w-4 h-4 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
+                  <p style={{ fontSize: "13px", color: "var(--text-primary)" }}>
+                    Confirming your payment with PayMongo…
+                  </p>
+                </>
+              )}
+            </div>
+            {slowPayment && (
+              <Button onClick={handleCheckAgain} className="bg-[#36B76B] text-white hover:bg-[#2da55e] max-sm:ml-auto">
+                Check again
+              </Button>
+            )}
           </div>
         )}
 
@@ -226,14 +263,25 @@ function BillingContent() {
 
               <button
                 onClick={handleUpgradeClick}
-                disabled={redirecting || isDemo}
-                className="mt-5 w-full rounded-lg py-2.5 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed"
-                style={{ backgroundColor: "#36B76B", color: "#fff", fontSize: "13px", fontWeight: 600 }}
+                disabled={redirecting || payLocked}
+                className={`mt-5 w-full rounded-lg py-2.5 transition-opacity disabled:cursor-not-allowed ${payLocked ? "" : "disabled:opacity-60"}`}
+                style={{
+                  // Grey instead of faded: a locked button says why it is locked.
+                  ...(payLocked
+                    ? { backgroundColor: "var(--surface-subtle)", color: "var(--text-secondary)", boxShadow: "inset 0 0 0 1px var(--border-base)" }
+                    : { backgroundColor: "#36B76B", color: "#fff" }),
+                  fontSize: "13px",
+                  fontWeight: 600,
+                }}
               >
                 {isDemo
                   ? "Checkout is disabled in the demo"
                   : redirecting
                   ? "Redirecting to PayMongo…"
+                  : awaitingPayment
+                  ? slowPayment
+                    ? "Waiting for your payment"
+                    : "Confirming your payment…"
                   : isPro
                   ? "Extend Pro pass"
                   : "Upgrade to Pro"}

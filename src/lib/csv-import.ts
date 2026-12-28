@@ -16,6 +16,7 @@
  */
 import { MAX_TITLE_LENGTH } from "@/lib/import-rows";
 import { isStatementType, statementTypeLabel, type StatementType } from "@/lib/transactions";
+import { localToday } from "@/lib/utils";
 
 /** The import format. Exports use the same columns so a file round-trips. */
 export const CSV_COLUMNS = ["Date", "Description", "Amount", "Spent From", "Statement"] as const;
@@ -79,10 +80,7 @@ export function downloadCsv(filename: string, text: string) {
 /** Every Export button: the user's data, in the same format the importer reads. */
 export function downloadExport(statements: ExportStatement[]) {
   if (!statements.some((s) => s.data.length)) return;
-  // Local date: toISOString() is UTC, a day behind in Manila before 8 a.m.
-  const d = new Date();
-  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  downloadCsv(`spendwise_export_${today}.csv`, buildExportCsv(statements));
+  downloadCsv(`spendwise_export_${localToday()}.csv`, buildExportCsv(statements));
 }
 
 // ── Parsing ────────────────────────────────────────────────────────────────

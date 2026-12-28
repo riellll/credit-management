@@ -7,7 +7,7 @@ import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks
 import { useSession } from "@/lib/auth-client";
 import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
 import RefreshErrorNotice from "@/components/dashboard/RefreshErrorNotice";
-import { spendOf, spendByType, statementTypeLabel, isWithinLastDays, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
+import { spendOf, spendByType, statementTypeLabel, isWithinLastDays, newestFirst, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
 import { plural } from "@/lib/utils";
 
 type Tx = {
@@ -44,7 +44,7 @@ export default function TransactionsPage() {
   const [deleteTarget, setDeleteTarget] = useState<FlatTx | null>(null);
 
   const allTxs: FlatTx[] = useMemo(
-    () => savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type, source: s.transaction_name }))),
+    () => newestFirst(savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type, source: s.transaction_name })))),
     [savedTransactions]
   );
 
