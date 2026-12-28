@@ -44,6 +44,7 @@ async function open(storageState, options = {}, prepare = null) {
   await page.route("**/api/chat", (route) => {
     if (route.request().method() === "GET") return route.fulfill({ json: { provider: "claude" } });
     chat.sent = route.request().postDataJSON();
+    if (chat.error) return route.fulfill({ status: 429, json: { error: chat.error } });
     return route.fulfill({
       contentType: "application/x-ndjson",
       body: chat.reply.map((proposal) => `${JSON.stringify({ type: "proposal", proposal })}\n`).join(""),
@@ -81,6 +82,14 @@ async function says(panel, n) {
   return (await card(panel, n).innerText()).split("\n")[0].trim();
 }
 const is = async (name, panel, n, want) => check(name, (await says(panel, n)).toLowerCase() === want.toLowerCase(), await says(panel, n));
+
+/** Whether the whole element is inside the part of the chat that shows. Waits for any scrolling to end. */
+async function visible(panel, locator) {
+  await panel.page().waitForTimeout(900);
+  const [box, feed] = [await locator.boundingBox(), await panel.locator(".overflow-y-auto").boundingBox()];
+  return !!box && box.y >= feed.y - 1 && box.y + box.height <= feed.y + feed.height + 1;
+}
+const notice = (panel, n) => card(panel, n).getByRole("status");
 
 /** The rows the server holds on a date: "50 cash", sorted. */
 const stored = (page, date) =>
@@ -182,6 +191,70 @@ async function failedSave(state) {
   await page.context().close();
 }
 
+// ── What stays in view, and the keyboard ────────────────────────────────────
+async function staysInView(state, month, options = {}, name = "desktop") {
+  const app = await open(state, options);
+  const { page, panel, chat } = app;
+  const day = `${month}-01`;
+  await propose(app, [cash(day, 50)]);
+  await button(card(panel, 0), "Confirm").click();
+  await is(`In view, ${name}: the first row is there`, panel, 0, ADDED);
+
+  await propose(app, [cash(day, 50), cash(day, 1), cash(day, 2), cash(day, 3)]);
+  check(`In view, ${name}: new cards scroll the chat to its end`, await visible(panel, button(card(panel, 4), "Confirm")));
+  await button(card(panel, 1), "Confirm").click();
+  await is(`In view, ${name}: the first of four is a duplicate`, panel, 1, NOT_ADDED);
+  check(`In view, ${name}: its "Not added" is in view`, await visible(panel, notice(panel, 1)));
+  if (name !== "desktop") await shot(page, `one-of-four-${name}`);
+  await descriptions(panel).nth(1).pressSequentially("x");
+  check(`In view, ${name}: and typing in the card does not scroll it away`, await visible(panel, notice(panel, 1)));
+
+  await propose(app, [cash(day, 50), cash(day, 4), cash(day, 50.5), cash(day, 6)]);
+  await panel.getByRole("button", { name: "Confirm All (4)" }).last().click();
+  await is(`In view, ${name}: Confirm All leaves out the first`, panel, 5, NOT_ADDED);
+  check(`In view, ${name}: Confirm All brings "Not added" into view`, await visible(panel, notice(panel, 5)));
+  if (name !== "desktop") await shot(page, `confirm-all-${name}`);
+
+  chat.error = "The AI is busy right now.";
+  await panel.getByPlaceholder(/^Ask about your transactions/).fill("Hello");
+  await page.keyboard.press("Enter");
+  await panel.getByText(chat.error).waitFor();
+  check(`In view, ${name}: a failed message scrolls to its error`, await visible(panel, panel.getByText(chat.error)));
+  await page.context().close();
+}
+
+async function keyboard(state) {
+  const app = await open(state);
+  const { page, panel } = app;
+  const day = "2024-11-01";
+  const focused = (locator) => locator.evaluate((el) => el === document.activeElement);
+  const input = panel.getByPlaceholder(/^Ask about your transactions/);
+  await propose(app, [cash(day, 50)]);
+  await button(card(panel, 0), "Confirm").press("Enter");
+  await is("Keyboard: the first row is added", panel, 0, ADDED);
+  await propose(app, [cash(day, 50), cash(day, 50), cash(day, 50)]);
+  await button(card(panel, 1), "Confirm").press("Enter");
+  await is("Keyboard: the second is not", panel, 1, NOT_ADDED);
+  check("Keyboard: the focus moves to that card's description", await focused(descriptions(panel).nth(1)));
+  await button(card(panel, 2), "Confirm").click();
+  await is("With the mouse: not added either", panel, 2, NOT_ADDED);
+  check("With the mouse: no field is focused, which would open a phone's keyboard", !(await focused(descriptions(panel).nth(2))));
+
+  let release;
+  const held = new Promise((r) => (release = r));
+  await page.route("**/api/transactions/manual", async (route) => {
+    await held;
+    return route.continue();
+  });
+  await button(card(panel, 3), "Confirm").press("Enter");
+  await button(card(panel, 3), "Saving…").waitFor();
+  await input.focus();
+  release();
+  await is("Keyboard: a third one is not added", panel, 3, NOT_ADDED);
+  check("Keyboard: the focus is left alone if the user moved on", await focused(input));
+  await page.context().close();
+}
+
 // ── The page behind the panel, and the date sent ────────────────────────────
 async function pageUpdates(state) {
   // 7:00 AM on 28 December in Manila, when it is still the 27th in UTC.
@@ -211,8 +284,15 @@ async function addManually(state, options = {}, name = "", day = "2024-06-20") {
     await modal.getByPlaceholder("e.g. Groceries").nth(n).fill("Taho");
     await modal.getByPlaceholder("0.00").nth(n).fill(String(amount));
   };
+  const amounts = () => modal.getByPlaceholder("0.00").evaluateAll((els) => els.map((el) => el.value));
+  const saveButton = modal.getByRole("button", { name: /^Save \d/ });
+  let sent = null;
+  await page.route("**/api/transactions/manual", (route) => {
+    sent = route.request().postDataJSON().transactions.map((t) => t.amount);
+    return route.continue();
+  });
   const save = async () => {
-    await modal.getByRole("button", { name: /^Save \d/ }).click();
+    await saveButton.click();
     await modal.getByRole("button", { name: "Close", exact: true }).waitFor();
     // Falls back to the whole form, so that a missing status fails and does not stop the check.
     const status = modal.getByRole("status");
@@ -222,22 +302,35 @@ async function addManually(state, options = {}, name = "", day = "2024-06-20") {
   await fill(0, 25);
   const first = await save();
   same(`Add Manually${name}: a new row is added`, first, { text: "1 transaction added.", ticks: 1 });
+  same(`Add Manually${name}: the added row leaves the form`, await amounts(), [""]);
   await modal.getByRole("button", { name: "Add another transaction" }).click();
-  await fill(1, 35);
+  check(`Add Manually${name}: adding a row clears the message and brings Save back`, (await saveButton.isVisible()) && !(await modal.innerText()).includes("added."));
+  // An existing row between two new ones, to see that the right one stays.
+  await modal.getByRole("button", { name: "Add another transaction" }).click();
+  await fill(0, 35);
+  await fill(1, 25);
+  await fill(2, 45);
   const why = "same date, amount and type.";
   const mixed = await save();
-  same(`Add Manually${name}: one new and one existing`, mixed, { text: `1 transaction added. 1 was skipped: you already have a transaction with the ${why}`, ticks: 1 });
+  same(`Add Manually${name}: one new and one existing`, mixed, { text: `2 transactions added. 1 was skipped: you already have a transaction with the ${why}`, ticks: 1 });
   await shot(page, `manual-mixed-${options.colorScheme ?? "desktop"}`);
-  await fill(0, 1); // the form can be saved again once something in it changes
-  await fill(0, 25);
+  same(`Add Manually${name}: only the skipped row stays`, await amounts(), ["25"]);
+  await modal.getByRole("button", { name: "Add another transaction" }).click();
+  await fill(1, 45);
   const none = await save();
+  same(`Add Manually${name}: rows that were added are not sent again`, sent, [25, 45]);
+  same(`Add Manually${name}: both skipped rows stay`, await amounts(), ["25", "45"]);
   same(`Add Manually${name}: only existing rows, so no tick`, none, { text: `Nothing was added: you already have transactions with the ${why}`, ticks: 0 });
   if (options.viewport) {
     const box = await modal.getByText(/^Nothing was added/).boundingBox();
     check(`Add Manually${name}: the message fits`, !!box && box.x >= 0 && box.x + box.width <= options.viewport.width, JSON.stringify(box));
   }
   await shot(page, `manual-none-${options.colorScheme ?? "desktop"}`);
-  same(`Add Manually${name}: each row is stored once`, await stored(page, day), ["25 wallet", "35 wallet"]);
+  await modal.getByTitle("Remove row").first().click();
+  check(`Add Manually${name}: removing a row clears the message and brings Save back`, (await saveButton.isVisible()) && !(await modal.innerText()).includes("Nothing was added"));
+  await fill(0, 55);
+  same(`Add Manually${name}: a skipped row can be corrected`, (await save()).text, "1 transaction added.");
+  same(`Add Manually${name}: each row is stored once`, await stored(page, day), ["25 wallet", "35 wallet", "45 wallet", "55 wallet"]);
   await page.context().close();
 }
 
@@ -309,6 +402,9 @@ try {
     "one card at a time": () => duplicate(state),
     "Confirm All": () => confirmAll(state),
     "a failed save": () => failedSave(state),
+    "in view": () => staysInView(state, "2024-09"),
+    "in view on a phone": () => staysInView(state, "2024-10", { viewport: { width: 375, height: 812 } }, "phone"),
+    "the keyboard": () => keyboard(state),
     "the page updates": () => pageUpdates(state),
     "Add Manually": () => addManually(state),
     "phone, light": () => phone(state, "light", "2024-07"),
