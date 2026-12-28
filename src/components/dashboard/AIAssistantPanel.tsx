@@ -79,6 +79,8 @@ function normalizeProposal(raw: unknown): ProposedTransaction | null {
   return { date, description, amount, type };
 }
 
+const cardId = (messageIndex: number, proposalIndex: number) => `proposal-${messageIndex}-${proposalIndex}`;
+
 export default function AIAssistantPanel() {
   const { isOpen, close } = useAIChat();
   const { data: sessionData } = useSession();
@@ -89,7 +91,13 @@ export default function AIAssistantPanel() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [attachment, setAttachment] = useState<{ dataUrl: string; base64: string; mediaType: string } | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const feedRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Goes up when the conversation grows. Cards change `messages` too, and
+  // scrolling for those would hide the card the user is working on.
+  const [growth, setGrowth] = useState(0);
+  // The cards the last save left out, and whether to put the keyboard focus there.
+  const [skipped, setSkipped] = useState<{ messageIndex: number; cards: number[]; focus: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Which model answers this account. Only demo sandboxes can be on Gemini's
@@ -114,7 +122,27 @@ export default function AIAssistantPanel() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [growth]);
+
+  // "Not added" is no use out of sight, so make sure one of the cards shows it.
+  useEffect(() => {
+    if (!skipped) return;
+    const feed = feedRef.current?.getBoundingClientRect();
+    const cards = skipped.cards
+      .map((pi) => document.getElementById(cardId(skipped.messageIndex, pi)))
+      .filter((el) => el !== null);
+    if (!feed || cards.length === 0) return; // closed while saving
+
+    // "Confirm" is gone, and the focus with it, unless the user has moved on.
+    if (skipped.focus && document.activeElement === document.body) cards[0].querySelector("input")?.focus();
+
+    const notices = cards.map((el) => el.querySelector('[role="status"]') ?? el);
+    const inView = notices.some((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return top >= feed.top && bottom <= feed.bottom;
+    });
+    if (!inView) notices[0].scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [skipped]);
 
   // Cards are tracked by position, so while one is saving nothing may be
   // removed: the result would land on another card.
@@ -158,7 +186,9 @@ export default function AIAssistantPanel() {
 
   if (!isOpen) return null;
 
+  /** For a reply that is arriving: it scrolls to the end. */
   const updateLastMessage = (updater: (msg: Message) => Message) => {
+    setGrowth((g) => g + 1);
     setMessages((prev) => {
       const next = [...prev];
       next[next.length - 1] = updater(next[next.length - 1]);
@@ -201,6 +231,7 @@ export default function AIAssistantPanel() {
     const apiMessages: ApiMessage[] = [...priorApiMessages, { role: "user", content: currentContent }];
 
     // Add an empty AI message we'll stream tokens into.
+    setGrowth((g) => g + 1);
     setMessages((prev) => [...prev, { role: "ai", content: "" }]);
 
     try {
@@ -265,11 +296,7 @@ export default function AIAssistantPanel() {
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Sorry, I couldn't process that request. Please try again.";
-      setMessages((prev) => {
-        const next = [...prev];
-        next[next.length - 1] = { role: "ai", content: message };
-        return next;
-      });
+      updateLastMessage(() => ({ role: "ai", content: message }));
     } finally {
       setIsStreaming(false);
     }
@@ -323,7 +350,7 @@ export default function AIAssistantPanel() {
   };
 
   /** Saves these cards in one request. Each one then shows its own result. */
-  const confirmProposals = async (messageIndex: number, proposalIndexes: number[]) => {
+  const confirmProposals = async (messageIndex: number, proposalIndexes: number[], focusSkipped = false) => {
     const proposals = messages[messageIndex]?.proposals ?? [];
 
     // Flag any invalid amounts inline and leave them out of the batch — the rest still save.
@@ -350,9 +377,10 @@ export default function AIAssistantPanel() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !Array.isArray(data?.results)) throw new Error(data?.error || failed);
-      toSave.forEach(({ i }, n) =>
-        setProposalStatus(messageIndex, i, data.results[n]?.status === "added" ? "saved" : "duplicate")
-      );
+      const wasAdded = (n: number) => data.results[n]?.status === "added";
+      toSave.forEach(({ i }, n) => setProposalStatus(messageIndex, i, wasAdded(n) ? "saved" : "duplicate"));
+      const cards = toSave.filter((_, n) => !wasAdded(n)).map(({ i }) => i);
+      if (cards.length > 0) setSkipped({ messageIndex, cards, focus: focusSkipped });
     } catch (err) {
       const message = err instanceof Error ? err.message : failed;
       toSave.forEach(({ i }) => setProposalStatus(messageIndex, i, "error", message));
@@ -461,7 +489,7 @@ export default function AIAssistantPanel() {
       </div>
 
       {/* Chat feed */}
-      <div className="flex-1 overflow-y-auto px-4 py-4" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      <div ref={feedRef} className="flex-1 overflow-y-auto px-4 py-4" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         {messages.map((msg, i) => (
           <div
             key={i}
@@ -546,6 +574,7 @@ export default function AIAssistantPanel() {
                       {msg.proposals.map((proposal, pi) => (
                         <div
                           key={pi}
+                          id={cardId(i, pi)}
                           className="rounded-lg p-3"
                           style={{
                             border: "1px solid var(--border-base)",
@@ -627,7 +656,9 @@ export default function AIAssistantPanel() {
                             <div className="flex gap-1.5 mt-2.5">
                               {proposal.status !== "duplicate" && (
                                 <button
-                                  onClick={() => confirmProposals(i, [pi])}
+                                  // `detail` is 0 for a keyboard or screen reader. After a tap,
+                                  // focusing a field would open the phone's keyboard over the message.
+                                  onClick={(e) => confirmProposals(i, [pi], e.detail === 0)}
                                   disabled={proposal.status === "saving"}
                                   className="flex-1 py-1.5 rounded-md transition-all disabled:opacity-60"
                                   style={{ fontSize: "12px", fontWeight: 500, color: "#FFFFFF", backgroundColor: "#36B76B" }}
