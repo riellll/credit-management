@@ -121,7 +121,7 @@ function BillingContent() {
             className="mb-4 rounded-lg px-4 py-3"
             style={{ backgroundColor: "rgba(244, 161, 58, 0.1)", border: "1px solid rgba(244, 161, 58, 0.3)" }}
           >
-            <p style={{ fontSize: "13px", color: "#F4A13A" }}>
+            <p style={{ fontSize: "13px", color: "var(--text-primary)" }}>
               Checkout was cancelled — you have not been charged.
             </p>
           </div>
@@ -150,7 +150,7 @@ function BillingContent() {
               ) : (
                 <>
                   <div className="w-4 h-4 rounded-full border-2 border-[#36B76B] border-t-transparent animate-spin" />
-                  <p style={{ fontSize: "13px", color: "#36B76B" }}>
+                  <p style={{ fontSize: "13px", color: "var(--text-primary)" }}>
                     Confirming your payment with PayMongo…
                   </p>
                 </>

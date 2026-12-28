@@ -485,7 +485,7 @@ export default function AIAssistantPanel() {
                       style={{
                         fontSize: "12px",
                         color: "var(--text-primary)",
-                        backgroundColor: "rgba(212,241,224,0.7)",
+                        backgroundColor: "rgba(54,183,107,0.15)",
                         lineHeight: 1.5,
                       }}
                     >
