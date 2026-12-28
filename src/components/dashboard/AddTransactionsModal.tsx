@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Check, TriangleAlert } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { MAX_TITLE_LENGTH } from "@/lib/import-rows";
-import { localToday } from "@/lib/utils";
+import { localToday, plural } from "@/lib/utils";
 
 type TxType = "wallet" | "cash";
 
@@ -16,11 +17,19 @@ type Row = {
   type: TxType;
 };
 
-type SaveState = "idle" | "saving" | "saved" | "error";
+type SaveState = "idle" | "saving" | "done" | "error";
 
 interface Props {
   onClose: () => void;
   onSaved?: () => void;
+}
+
+/** What a save did. The server skips a row the user already has. */
+function resultMessage(added: number, skipped: number): string {
+  if (!skipped) return `${plural(added, "transaction")} added.`;
+  const match = `you already have ${skipped === 1 ? "a transaction" : "transactions"} with the same date, amount and type.`;
+  if (!added) return `Nothing was added: ${match}`;
+  return `${plural(added, "transaction")} added. ${skipped} ${skipped === 1 ? "was" : "were"} skipped: ${match}`;
 }
 
 function emptyRow(): Row {
@@ -67,6 +76,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
   const [state, setState] = useState<SaveState>("idle");
   const [errorMsg, setErrorMsg] = useState("");
+  const [result, setResult] = useState({ added: 0, skipped: 0 });
 
   function updateRow(index: number, patch: Partial<Row>) {
     setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
@@ -105,7 +115,10 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Save failed");
-      setState("saved");
+      const results: { status: string }[] = json.results;
+      const added = results.filter((r) => r.status === "added").length;
+      setResult({ added, skipped: results.length - added });
+      setState("done");
       await invalidateTransactions(queryClient, sessionData.user.id);
       router.refresh(); // keep the analytics server component in sync
       onSaved?.();
@@ -263,15 +276,20 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
             <p style={{ fontSize: "13px", color: "#EF4444", marginTop: "12px" }}>{errorMsg}</p>
           )}
 
-          {/* Saved */}
-          {state === "saved" && (
-            <div className="flex items-center gap-2" style={{ fontSize: "13px", color: "#36B76B", marginTop: "12px" }}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              Transactions saved successfully!
-            </div>
-          )}
+          {/* Result. Always rendered: screen readers only announce text added to
+              a status element that was already there. */}
+          <div role="status">
+            {state === "done" && (
+              <div className="flex items-start gap-2" style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--text-primary)", marginTop: "12px" }}>
+                {result.added > 0 ? (
+                  <Check size={16} color="#36B76B" strokeWidth={2.5} aria-hidden="true" className="shrink-0 mt-0.5" />
+                ) : (
+                  <TriangleAlert size={16} color="#F4A13A" aria-hidden="true" className="shrink-0 mt-0.5" />
+                )}
+                <p>{resultMessage(result.added, result.skipped)}</p>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Footer */}
@@ -296,9 +314,9 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                 cursor: "pointer",
               }}
             >
-              {state === "saved" ? "Close" : "Cancel"}
+              {state === "done" ? "Close" : "Cancel"}
             </button>
-            {state !== "saved" && (
+            {state !== "done" && (
               <button
                 onClick={handleSave}
                 disabled={!canSave}

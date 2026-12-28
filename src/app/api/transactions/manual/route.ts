@@ -63,10 +63,12 @@ export async function POST(request: NextRequest) {
       rows.push({ date, description, amount, type });
     }
 
-    const groups = await createManualTransactions(rows, authz.session.user.id);
+    const { groups, rowStatuses } = await createManualTransactions(rows, authz.session.user.id);
 
+    // One result per row, in the order sent. A row the user already has is not
+    // an error, but the caller must not say it was added.
     return NextResponse.json(
-      { success: true, message: 'Transactions saved successfully', groups },
+      { success: true, results: rowStatuses.map((status) => ({ status })), groups },
       { status: 201 }
     );
   } catch (error) {
