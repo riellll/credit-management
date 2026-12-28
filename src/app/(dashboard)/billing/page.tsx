@@ -37,6 +37,8 @@ function BillingContent() {
   const hasProFeatures = isPro || isDemo;
   const userId = session?.user?.id;
   const awaitingPayment = returnStatus === "success" && Boolean(userId) && !hasProFeatures;
+  // Not while a payment may still land, or they could pay twice.
+  const payLocked = isDemo || awaitingPayment;
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   // The user lands back here the moment they pay, but the webhook that flips the
@@ -261,10 +263,16 @@ function BillingContent() {
 
               <button
                 onClick={handleUpgradeClick}
-                // Not while a payment may still land, or they could pay twice.
-                disabled={redirecting || isDemo || awaitingPayment}
-                className="mt-5 w-full rounded-lg py-2.5 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed"
-                style={{ backgroundColor: "#36B76B", color: "#fff", fontSize: "13px", fontWeight: 600 }}
+                disabled={redirecting || payLocked}
+                className={`mt-5 w-full rounded-lg py-2.5 transition-opacity disabled:cursor-not-allowed ${payLocked ? "" : "disabled:opacity-60"}`}
+                style={{
+                  // Grey instead of faded: a locked button says why it is locked.
+                  ...(payLocked
+                    ? { backgroundColor: "var(--surface-subtle)", color: "var(--text-secondary)", boxShadow: "inset 0 0 0 1px var(--border-base)" }
+                    : { backgroundColor: "#36B76B", color: "#fff" }),
+                  fontSize: "13px",
+                  fontWeight: 600,
+                }}
               >
                 {isDemo
                   ? "Checkout is disabled in the demo"

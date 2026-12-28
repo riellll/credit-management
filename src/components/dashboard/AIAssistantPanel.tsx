@@ -647,7 +647,7 @@ export default function AIAssistantPanel() {
                           onMouseEnter={(e) => {
                             const el = e.currentTarget as HTMLButtonElement;
                             el.style.borderColor = "#36B76B";
-                            el.style.backgroundColor = "rgba(212,241,224,0.4)";
+                            el.style.backgroundColor = "rgba(54,183,107,0.08)";
                           }}
                           onMouseLeave={(e) => {
                             const el = e.currentTarget as HTMLButtonElement;
