@@ -100,11 +100,12 @@ async function insertSkippingDuplicates(docs: { fingerprint: string }[]): Promis
     return new Set(written.map((d) => d.fingerprint));
   } catch (error) {
     const bulk = error as BulkError;
-    if (!Array.isArray(bulk.insertedDocs)) throw error;
-
+    // Mongoose sets `insertedDocs` on every error, a lost connection included,
+    // so only the write errors say whether the rows were duplicates. With none,
+    // nothing was compared, and calling the rows duplicates would be false.
     const failures = bulk.writeErrors ?? [];
-    const notDuplicate = failures.filter((w) => (w.err?.code ?? w.code) !== DUPLICATE_KEY);
-    if (notDuplicate.length) throw error;
+    const onlyDuplicates = failures.length > 0 && failures.every((w) => (w.err?.code ?? w.code) === DUPLICATE_KEY);
+    if (!onlyDuplicates || !bulk.insertedDocs) throw error;
 
     return new Set(bulk.insertedDocs.map((d) => d.fingerprint));
   }
