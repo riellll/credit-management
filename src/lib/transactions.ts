@@ -89,6 +89,20 @@ export function isWithinLastDays(
 }
 
 /**
+ * The calendar month of a `YYYY-MM-DD` string as one sortable number,
+ * `year * 12 + month` with January as 0, so the same month of two years never
+ * mixes. Null when the date is missing or malformed.
+ *
+ * Reads the text and never builds a `Date`: `new Date('YYYY-MM-DD')` is UTC
+ * midnight, which west of UTC is still the day before, so the 1st would count
+ * in the previous month.
+ */
+export function monthNumber(date: string | null | undefined): number | null {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])-\d{2}$/.exec(date ?? "");
+  return match ? Number(match[1]) * 12 + Number(match[2]) - 1 : null;
+}
+
+/**
  * Month-over-month percent change for each dashboard metric. Keys mirror the
  * three metric cards: total spend, spend on credit card, and transaction count.
  */
@@ -113,10 +127,8 @@ export function computeMonthlyTrends(
   const byMonth = new Map<number, { spend: number; card: number; count: number }>();
 
   for (const row of rows) {
-    if (!row.date) continue;
-    const d = new Date(row.date);
-    if (isNaN(d.getTime())) continue;
-    const key = d.getFullYear() * 12 + d.getMonth();
+    const key = monthNumber(row.date);
+    if (key === null) continue;
     const bucket = byMonth.get(key) ?? { spend: 0, card: 0, count: 0 };
     const spent = spendOf(row.amount);
     bucket.spend += spent;

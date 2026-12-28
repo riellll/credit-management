@@ -68,6 +68,10 @@ The middleware only checks that a session cookie *exists*, and does not run on `
 
 Both return `{ ok: false, status, message }` on failure — return that as the HTTP response. **Never** trust a `userId` from the URL/body without an ownership or admin check, and never use `GET` for destructive actions.
 
+### Deleting a User
+
+`DELETE /api/user/delete/[userId]` (admin only) removes the user's sessions, transactions, AI/upload counters and login records, then the user. The user goes last so a failure part-way can be retried. **Payments are kept on purpose**: a PayMongo refund needs the row, and it is the only record of the sale. An id with no user must keep returning success, because that is how rows left behind by older deletions get cleared.
+
 ### Response Caching Convention (IMPORTANT)
 
 Any route returning **per-user** data must set `Cache-Control: no-store` explicitly:
