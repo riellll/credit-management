@@ -8,6 +8,7 @@ import { useSession } from "@/lib/auth-client";
 import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
 import RefreshErrorNotice from "@/components/dashboard/RefreshErrorNotice";
 import { spendOf, spendByType, statementTypeLabel, isWithinLastDays, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
+import { plural } from "@/lib/utils";
 
 type Tx = {
   _id: string;
@@ -123,7 +124,7 @@ export default function TransactionsPage() {
               Transactions
             </h1>
             <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-              {loadFailed ? "Your statements are unavailable right now" : loading ? "Loading..." : `${allTxs.length} total transactions across ${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""}`}
+              {loadFailed ? "Your statements are unavailable right now" : loading ? "Loading..." : `${plural(allTxs.length, "total transaction")} across ${plural(savedTransactions.length, "statement")}`}
             </p>
           </div>
 

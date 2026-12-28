@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getTransactions } from "@/lib/data";
+import { plural } from "@/lib/utils";
 import AnalyticsCharts from "@/components/analytics/AnalyticsCharts";
 
 export default async function AnalyticsPage() {
@@ -15,7 +16,7 @@ export default async function AnalyticsPage() {
             Analytics
           </h1>
           <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-            {`Insights from ${statements.flatMap((s) => s.data).length} transactions`}
+            {`Insights from ${plural(statements.flatMap((s) => s.data).length, "transaction")}`}
           </p>
         </div>
         <AnalyticsCharts statements={statements} />

@@ -9,6 +9,7 @@ import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
 import RefreshErrorNotice from "@/components/dashboard/RefreshErrorNotice";
 import { totalSpend, spendByType, spendOf } from "@/lib/transactions";
 import { buildExportCsv, downloadCsv } from "@/lib/csv-import";
+import { plural } from "@/lib/utils";
 
 export default function ReportsPage() {
   const router = useRouter();
@@ -93,7 +94,7 @@ export default function ReportsPage() {
                 Reports
               </h1>
               <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginTop: "4px" }}>
-                {loadFailed ? "Your statements are unavailable right now" : loading ? "Loading..." : `${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""} · ${allTxs.length} total transactions`}
+                {loadFailed ? "Your statements are unavailable right now" : loading ? "Loading..." : `${plural(savedTransactions.length, "statement")} · ${plural(allTxs.length, "total transaction")}`}
               </p>
             </div>
             {!loading && savedTransactions.length > 0 && (
@@ -206,7 +207,7 @@ export default function ReportsPage() {
                         </div>
                         <div>
                           <p className="max-lg:wrap-anywhere" style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>{stmt.transaction_name}</p>
-                          <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "1px" }}>Uploaded {uploadedDate} · {stmt.data.length} transactions</p>
+                          <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "1px" }}>Uploaded {uploadedDate} · {plural(stmt.data.length, "transaction")}</p>
                         </div>
                       </div>
 
@@ -272,7 +273,7 @@ export default function ReportsPage() {
                           style={{ borderBottom: "1px solid var(--border-base)" }}
                         >
                           <p style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-medium)" }}>
-                            {stmt.data.length} transactions
+                            {plural(stmt.data.length, "transaction")}
                           </p>
                           <button
                             onClick={() => handleExportStatement(stmt)}

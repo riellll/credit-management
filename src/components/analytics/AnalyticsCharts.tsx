@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
-import { monthNumber, spendOf, spendByType, type StatementType } from "@/lib/transactions";
+import { monthNumber, spendOf, spendByType, statementTypeLabel, type StatementType } from "@/lib/transactions";
+import { plural } from "@/lib/utils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -285,7 +286,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
   const maxMonthly = Math.max(...bars.flatMap((b) => [b.card, b.own]), 1);
   const hasMonthlyData = bars.some((b) => b.card > 0 || b.own > 0);
   // A source last used before the latest 12 months has spending but no bars.
-  const onlyOlderSpend = !hasMonthlyData && [...byMonth.values()].some((b) => b.card > 0 || b.own > 0);
+  // The message then names the month to choose in the filter.
+  const spentMonths = [...byMonth].filter(([, b]) => b.card > 0 || b.own > 0).map(([m]) => m);
+  const lastSpent = !hasMonthlyData && spentMonths.length > 0 ? monthLabel(Math.max(...spentMonths)) : null;
   const chartH = 140;
   const topCategory = categoryMap[0];
   const cardShare = totalSpend > 0 ? (cardTotal / totalSpend) * 100 : 0;
@@ -353,6 +356,10 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           aria-label="Month"
           value={month === "all" ? "all" : String(month)}
           onChange={(e) => setMonth(e.target.value === "all" ? "all" : Number(e.target.value))}
+          // Browsers outline a clicked dropdown too, so only the keyboard shows it.
+          onPointerDown={(e) => { e.currentTarget.style.outline = "none"; }}
+          onKeyDown={(e) => { e.currentTarget.style.outline = ""; }}
+          onBlur={(e) => { e.currentTarget.style.outline = ""; }}
           style={{
             padding: "8px 30px 8px 12px",
             fontSize: "12px",
@@ -361,7 +368,6 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             backgroundColor: "var(--surface)",
             border: "1px solid var(--border-base)",
             borderRadius: "8px",
-            outline: "none",
             cursor: "pointer",
             appearance: "none",
             WebkitAppearance: "none",
@@ -405,7 +411,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         {/* Stat cards */}
         <div className="md:col-span-2 grid grid-cols-2 gap-4">
           {[
-            { label: "Total Spend", value: fmt(totalSpend), sub: `${allTxs.filter(t => spendOf(t.amount) > 0).length} transactions`, color: "#F4A13A", info: "Everything you spent across the selected source and month." },
+            { label: "Total Spend", value: fmt(totalSpend), sub: plural(allTxs.filter(t => spendOf(t.amount) > 0).length, "transaction"), color: "#F4A13A", info: "Everything you spent across the selected source and month." },
             { label: "On Credit Card", value: fmt(cardTotal), sub: "borrowed", color: "#36B76B", info: "Spending charged to a credit card — money you owe rather than money you had." },
             { label: "Card Share", value: `${cardShare.toFixed(1)}%`, sub: "of total spend", color: cardShare >= 50 ? "#F4A13A" : "#36B76B", info: "Proportion of your spending that went on a credit card rather than a wallet or cash." },
             { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6", info: "The category you spent the most on, with the amount that went to it." },
@@ -454,9 +460,11 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
 
         {!hasMonthlyData ? (
           <p style={{ fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", padding: "24px 0" }}>
-            {onlyOlderSpend
-              ? `No spending from this source in the latest ${CHART_MONTHS} months. Choose an older month to see it.`
-              : "No spend data for the selected filters yet."}
+            {lastSpent === null
+              ? "No spend data for the selected filters yet."
+              : view === "all"
+              ? `No spending in the latest ${CHART_MONTHS} months. Last spending in ${lastSpent}.`
+              : `No ${statementTypeLabel(view).toLowerCase()} spending in the latest ${CHART_MONTHS} months. Last used in ${lastSpent}.`}
           </p>
         ) : (
         <div className="flex gap-3 max-sm:gap-2">
