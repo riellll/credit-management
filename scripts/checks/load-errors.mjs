@@ -204,7 +204,10 @@ async function failedRefresh(context, path) {
   });
   await page.locator("#main-menu").getByRole("button", { name: "Add Manually" }).click();
   // A date for each page, or the second one would count as a duplicate.
-  const date = `2026-01-0${PAGES.indexOf(path) + 1}`;
+  // The dashboard lists the 50 newest dates, so there it has to be today's.
+  const date = path === "/"
+    ? await page.evaluate(() => new Date().toLocaleDateString("en-CA"))
+    : `2026-01-0${PAGES.indexOf(path) + 1}`;
   await page.locator('input[type="date"]').fill(date);
   const added = `Check ${path}`;
   await page.getByPlaceholder("e.g. Groceries").fill(added);

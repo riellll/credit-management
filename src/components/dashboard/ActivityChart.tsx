@@ -1,6 +1,6 @@
 "use client";
 
-import { spendOf, type StatementType } from "@/lib/transactions";
+import { dayNumber, newestWeek, spendOf, weekLabel, type StatementType } from "@/lib/transactions";
 
 type Tx = {
   date?: string | null;
@@ -22,8 +22,10 @@ interface Props {
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+/** Spending per day of the newest week that has any. `monday` is null if none has. */
 function buildWeekData(savedTransactions: SavedTransaction[]) {
   const allTxs = savedTransactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type })));
+  const monday = newestWeek(allTxs);
   // Every row is spending, so the two series split by *source* rather than by
   // direction. Reading the old sign here left the second bar permanently at
   // zero once amounts became positive magnitudes.
@@ -31,21 +33,19 @@ function buildWeekData(savedTransactions: SavedTransaction[]) {
   const own = new Array(7).fill(0);
 
   for (const tx of allTxs) {
-    if (!tx.date) continue;
-    // Try to parse day of week
-    const d = new Date(tx.date);
-    if (isNaN(d.getTime())) continue;
-    const dow = (d.getDay() + 6) % 7; // 0=Mon
+    const day = dayNumber(tx.date);
+    if (monday === null || day === null) continue;
+    const dow = day - monday; // 0=Mon
+    if (dow < 0 || dow > 6) continue;
     if (tx.type === "credit_card") card[dow] += spendOf(tx.amount);
     else own[dow] += spendOf(tx.amount);
   }
 
-  return { card, own };
+  return { monday, card, own };
 }
 
 export default function ActivityChart({ savedTransactions }: Props) {
-  const { card, own } = buildWeekData(savedTransactions);
-  const hasData = card.some((v) => v > 0) || own.some((v) => v > 0);
+  const { monday, card, own } = buildWeekData(savedTransactions);
   const max = Math.max(...card, ...own, 1);
   const chartH = 180;
 
@@ -77,8 +77,13 @@ export default function ActivityChart({ savedTransactions }: Props) {
       `}</style>
 
       {/* Header */}
-      <div className="flex items-center justify-between mb-5">
-        <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Activity</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-5">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Activity</p>
+          {monday !== null && (
+            <p style={{ fontSize: "12px", color: "var(--text-secondary)" }}>{weekLabel(monday)}</p>
+          )}
+        </div>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5">
             <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#36B76B" }} />
@@ -92,9 +97,9 @@ export default function ActivityChart({ savedTransactions }: Props) {
       </div>
 
       {/* Chart */}
-      {!hasData ? (
+      {monday === null ? (
         <p style={{ fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", padding: "24px 0" }}>
-          No spend data this week yet. Upload a PDF bank statement to get started.
+          No spend data yet. Upload a PDF bank statement to get started.
         </p>
       ) : (
       <div className="flex gap-3">

@@ -1,3 +1,5 @@
+import { localToday } from "@/lib/utils";
+
 /**
  * Spendwise tracks money the user *spends*. There is no income, deposit or
  * incoming-transfer concept, so a transaction carries no direction: every row
@@ -86,6 +88,67 @@ export function isWithinLastDays(
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (days - 1));
   return day >= start && day <= today;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A `YYYY-MM-DD` string as a count of days, so that dates can be subtracted.
+ * Null when the date is missing, malformed or impossible, e.g. 2026-02-31.
+ *
+ * Counts in UTC from start to end, so no time zone can move the day.
+ */
+export function dayNumber(date: string | null | undefined): number | null {
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const time = Date.parse(`${date}T00:00:00Z`);
+  // Browsers may read an impossible date as a later one instead of refusing it.
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== date) return null;
+  return time / DAY_MS;
+}
+
+/**
+ * The Monday (as a `dayNumber`) of the newest week with spending, or null when
+ * there is none. Not simply the current week: statements arrive after the
+ * period they cover, so that one is usually empty.
+ *
+ * Dates after `today` are passed over, so that a mistyped year cannot win.
+ */
+export function newestWeek(
+  rows: { date?: string | null; amount?: number | null }[],
+  today: string = localToday()
+): number | null {
+  let newest: number | null = null;
+  for (const row of rows) {
+    const day = dayNumber(row.date);
+    if (day === null || row.date! > today || spendOf(row.amount) === 0) continue;
+    if (newest === null || day > newest) newest = day;
+  }
+  // Day 0, 1 January 1970, was a Thursday: three days after a Monday.
+  return newest === null ? null : newest - ((((newest + 3) % 7) + 7) % 7);
+}
+
+const WEEK_LABEL = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** "Dec 21 – 27, 2026", from the `dayNumber` of the week's Monday. */
+export function weekLabel(monday: number): string {
+  // Browsers differ in the kind of space they put around the dash.
+  return WEEK_LABEL.formatRange(monday * DAY_MS, (monday + 6) * DAY_MS).replace(/\s*–\s*/, " – ");
+}
+
+/**
+ * A copy of the rows with the newest date first and undated rows last. Rows
+ * that share a date keep the order they came in.
+ */
+export function newestFirst<T extends { date?: string | null }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => {
+    const [dateA, dateB] = [a.date ?? "", b.date ?? ""];
+    return dateA === dateB ? 0 : dateA < dateB ? 1 : -1;
+  });
 }
 
 /**

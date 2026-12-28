@@ -1,6 +1,6 @@
 "use client";
 
-import { statementTypeLabel, type StatementType } from "@/lib/transactions";
+import { newestFirst, statementTypeLabel, type StatementType } from "@/lib/transactions";
 
 type Tx = {
   date?: string | null;
@@ -23,11 +23,11 @@ interface Props {
 }
 
 export default function TransactionTable({ savedTransactions }: Props) {
-  // All flattened with source name
+  // All flattened with source name. The list arrives in upload order.
   type FlatTx = Tx & { source: string; sourceId: string };
-  const allTxs: FlatTx[] = savedTransactions.flatMap((s) =>
+  const allTxs: FlatTx[] = newestFirst(savedTransactions.flatMap((s) =>
     s.data.map((t) => ({ ...t, type: t.type ?? s.type, source: s.transaction_name, sourceId: s.id }))
-  );
+  ));
 
   // Every row is spending; the only thing worth badging is where it came from.
   const SOURCE_COLOR: Record<StatementType, string> = {
