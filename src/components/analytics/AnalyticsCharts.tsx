@@ -284,6 +284,8 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
 
   const maxMonthly = Math.max(...bars.flatMap((b) => [b.card, b.own]), 1);
   const hasMonthlyData = bars.some((b) => b.card > 0 || b.own > 0);
+  // A source last used before the latest 12 months has spending but no bars.
+  const onlyOlderSpend = !hasMonthlyData && [...byMonth.values()].some((b) => b.card > 0 || b.own > 0);
   const chartH = 140;
   const topCategory = categoryMap[0];
   const cardShare = totalSpend > 0 ? (cardTotal / totalSpend) * 100 : 0;
@@ -433,7 +435,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           <div>
             <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Monthly Overview</p>
             <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>
-              {monthsWithData.length > CHART_MONTHS ? `Latest ${CHART_MONTHS} months, split by source` : "Spend by month, split by source"}
+              {monthsWithData.length > CHART_MONTHS && newest === 0
+                ? `Latest ${CHART_MONTHS} months, split by source`
+                : "Spend by month, split by source"}
             </p>
           </div>
           <div className="flex items-center gap-4">
@@ -450,7 +454,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
 
         {!hasMonthlyData ? (
           <p style={{ fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", padding: "24px 0" }}>
-            No spend data for the selected filters yet.
+            {onlyOlderSpend
+              ? `No spending from this source in the latest ${CHART_MONTHS} months. Choose an older month to see it.`
+              : "No spend data for the selected filters yet."}
           </p>
         ) : (
         <div className="flex gap-3 max-sm:gap-2">
