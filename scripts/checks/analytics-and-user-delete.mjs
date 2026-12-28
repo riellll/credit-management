@@ -88,8 +88,11 @@ async function open(storageState, options, path) {
   page.on("pageerror", (e) => pageErrors.push(String(e)));
   page.on("console", (m) => { if (/hydrat/i.test(m.text())) pageErrors.push(m.text().slice(0, 200)); });
   await page.goto(BASE + path, { waitUntil: "networkidle" });
+  if (path === "/analytics") await charted(page);
   return page;
 }
+/** A slow browser is "idle" before it asks for the transactions, so wait for a bar. */
+const charted = (page) => page.locator('main [title*="credit card: "]').first().waitFor({ state: "attached" });
 const barTitles = (page) =>
   page.locator('main [title*="credit card: "], main [title*="wallet & cash: "]').evaluateAll((els) => els.map((el) => el.title));
 const totalSpend = (page) => page.locator("main").getByText("Total Spend", { exact: true }).locator("xpath=../following-sibling::p[1]").innerText();
@@ -150,6 +153,7 @@ async function monthFocus(state, theme) {
   const page = await open(state, { colorScheme: theme }, "/analytics");
   await page.evaluate((t) => localStorage.setItem("theme", t), theme);
   await page.reload({ waitUntil: "networkidle" });
+  await charted(page);
   const focused = async () => {
     await page.waitForTimeout(300); // the buttons animate their outline
     return page.evaluate(() => {
@@ -193,6 +197,7 @@ async function readable(state, theme) {
   const page = await open(state, { viewport: { width: 375, height: 812 }, colorScheme: theme }, "/analytics");
   await page.evaluate((t) => localStorage.setItem("theme", t), theme);
   await page.reload({ waitUntil: "networkidle" });
+  await charted(page);
   await page.getByText("Monthly Overview").scrollIntoViewIfNeeded();
   const { labels, overlaps, sideways, dark } = await page.evaluate(() => {
     const texts = [...document.querySelectorAll("main span")].filter((el) => /^([A-Z][a-z]{2}|20\d\d)$/.test(el.textContent));
