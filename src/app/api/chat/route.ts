@@ -7,6 +7,7 @@ import {
   ALLOWED_IMAGE_TYPES,
   buildSystemPrompt,
   chatProviderFor,
+  promptToday,
   startStream,
   type AllowedImageType,
   type ChatContentBlock,
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
     }
     const { session } = authz;
 
-    const body = await request.json() as { messages: Array<{ role: unknown; content: unknown }> };
+    const body = await request.json() as { messages: Array<{ role: unknown; content: unknown }>; today?: unknown };
     const rawMessages = body.messages;
 
     if (!rawMessages || !Array.isArray(rawMessages) || rawMessages.length === 0) {
@@ -124,16 +125,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const transactions = await getTransactionsByUser(session.user.id);
-    const systemPrompt = buildSystemPrompt(transactions);
-
     // Real accounts always get Claude; demo sandboxes get whatever
     // DEMO_AI_PROVIDER names. `quota.plan` is read from the database, not the
     // request, so the browser has no say in which model answers.
     const provider = chatProviderFor(quota.plan);
     let events: AsyncGenerator<ChatEvent>;
     try {
-      events = await startStream(provider.stream({ system: systemPrompt, messages }));
+      const transactions = await getTransactionsByUser(session.user.id);
+      const system = buildSystemPrompt(transactions, promptToday(body.today));
+      events = await startStream(provider.stream({ system, messages }));
     } catch (error) {
       console.error(`Chat API error (${provider.id}):`, error);
       const described = provider.describeError(error);

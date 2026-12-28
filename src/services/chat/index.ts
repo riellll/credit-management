@@ -34,4 +34,4 @@ export async function startStream(events: AsyncGenerator<ChatEvent>): Promise<As
 
 export type { ChatEvent, ChatMessage, ChatContentBlock, AllowedImageType } from './types';
 export { ALLOWED_IMAGE_TYPES } from './types';
-export { buildSystemPrompt } from './prompt';
+export { buildSystemPrompt, promptToday } from './prompt';
