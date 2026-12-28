@@ -261,7 +261,8 @@ function BillingContent() {
 
               <button
                 onClick={handleUpgradeClick}
-                disabled={redirecting || isDemo}
+                // Not while a payment may still land, or they could pay twice.
+                disabled={redirecting || isDemo || awaitingPayment}
                 className="mt-5 w-full rounded-lg py-2.5 transition-opacity disabled:opacity-60 disabled:cursor-not-allowed"
                 style={{ backgroundColor: "#36B76B", color: "#fff", fontSize: "13px", fontWeight: 600 }}
               >
@@ -269,6 +270,10 @@ function BillingContent() {
                   ? "Checkout is disabled in the demo"
                   : redirecting
                   ? "Redirecting to PayMongo…"
+                  : awaitingPayment
+                  ? slowPayment
+                    ? "Waiting for your payment"
+                    : "Confirming your payment…"
                   : isPro
                   ? "Extend Pro pass"
                   : "Upgrade to Pro"}

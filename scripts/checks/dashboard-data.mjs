@@ -235,13 +235,26 @@ async function defaultDate(state, timezoneId, now, today) {
 // ── A slow payment ──────────────────────────────────────────────────────────
 const SLOW = "We haven't received confirmation of your payment yet. This can take a few minutes, so please don't pay again.";
 const slow = (page) => page.getByText(SLOW, { exact: true });
-const confirming = (page) => page.getByText(/^Confirming your payment/);
+const confirming = (page) => page.getByText("Confirming your payment with PayMongo…", { exact: true });
 const again = (page) => page.getByRole("button", { name: "Check again" });
+
+/** The pay button, whatever it says at the moment. */
+const pay = (page) => page.locator("main").getByRole("button", { name: /^(Upgrade to Pro|Extend Pro pass|Confirming your payment…|Waiting for your payment|Checkout is disabled in the demo)$/ });
+const payIs = async (page, name, text, usable) =>
+  same(`Pay button, ${name}`, [await pay(page).innerText(), (await pay(page).isEnabled()) ? "enabled" : "disabled"], [text, usable]);
+/** Presses it by mouse and by keyboard, even when it is disabled. */
+async function tryToPay(page) {
+  await pay(page).click({ force: true });
+  await page.waitForTimeout(200);
+  await pay(page).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(200);
+}
 
 /** Opens Billing with a clock that can be moved on, and a plan that can be changed. */
 async function billing(state, query, options, plan = "free") {
   const page = await open(state, options);
-  const account = { plan };
+  const account = { plan, checkouts: 0 };
   const chat = { daily: 5, monthly: 50 };
   await page.route("**/api/billing/status", (route) =>
     route.fulfill({
@@ -251,6 +264,11 @@ async function billing(state, query, options, plan = "free") {
         limits: chat, proLimits: chat, freeLimits: chat, durationDays: 30,
       },
     }));
+  // Never the real one: a request here is only counted.
+  await page.route("**/api/checkout", (route) => {
+    account.checkouts += route.request().method() === "POST" ? 1 : 0;
+    return route.fulfill({ status: 503, json: { error: "No checkout in this check." } });
+  });
   await page.clock.install();
   await page.goto(`${BASE}/billing${query}`, { waitUntil: "domcontentloaded" });
   await page.locator("main").getByText({ free: "FREE", demo: "DEMO" }[plan], { exact: true }).waitFor();
@@ -262,6 +280,8 @@ async function slowPayment(state) {
   await confirming(page).waitFor();
   const status = await page.locator("main").getByRole("status").elementHandle();
   check("Billing: no slow message at first", !(await slow(page).isVisible()));
+  await payIs(page, "while confirming", "Confirming your payment…", "disabled");
+  await tryToPay(page);
   await page.clock.runFor(10_000);
   check("Billing: still confirming after 10 seconds", (await confirming(page).isVisible()) && !(await slow(page).isVisible()));
   await page.clock.runFor(11_000);
@@ -269,11 +289,14 @@ async function slowPayment(state) {
   check("Billing: after 20 seconds the slow message replaces it", !(await confirming(page).isVisible()));
   // Only text added to a status element that was already there is announced.
   check("Billing: the message is announced to screen readers", (await status.innerText()).trim() === SLOW && (await status.evaluate((el) => el.isConnected)));
+  await payIs(page, "while the payment is slow", "Waiting for your payment", "disabled");
+  await tryToPay(page);
 
   for (let i = 0; i < 40 && !(await again(page).evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await confirming(page).waitFor({ timeout: 5_000 });
   check("Billing: Check again, by keyboard, confirms again", !(await slow(page).isVisible()) && !(await again(page).isVisible()));
+  await payIs(page, "after Check again", "Confirming your payment…", "disabled");
   await page.clock.runFor(21_000);
   await slow(page).waitFor({ timeout: 5_000 });
   await page.keyboard.press("Tab");
@@ -281,11 +304,14 @@ async function slowPayment(state) {
 
   await again(page).click();
   await confirming(page).waitFor({ timeout: 5_000 });
+  await tryToPay(page);
+  same("Pay button: no checkout was started while it was locked", account.checkouts, 0);
   account.plan = "pro";
   await page.clock.runFor(4_000);
   await page.locator("main").getByText("PRO", { exact: true }).waitFor({ timeout: 5_000 });
   await page.clock.runFor(25_000);
   check("Billing: once Pro is on, both messages are gone", !(await confirming(page).isVisible()) && !(await slow(page).isVisible()));
+  await payIs(page, "once Pro is on", "Extend Pro pass", "enabled");
   await page.context().close();
 }
 
@@ -302,11 +328,34 @@ async function proWhileWaiting(state) {
   await page.context().close();
 }
 
+/** A payment can fail, so the lock must not outlive the page they landed on. */
+async function leaveByMenu(state, from) {
+  const { page, account } = await billing(state, "?status=success");
+  await confirming(page).waitFor();
+  if (from === "slow") await page.clock.runFor(21_000);
+  await { confirming, slow }[from](page).waitFor({ timeout: 5_000 });
+  await page.locator("#main-menu").getByRole("link", { name: "Billing" }).click();
+  await page.waitForURL((u) => u.pathname === "/billing" && !u.search);
+  await page.clock.runFor(25_000);
+  await payIs(page, `after choosing Billing in the menu (${from})`, "Upgrade to Pro", "enabled");
+  await pay(page).click();
+  await page.getByText("No checkout in this check.").waitFor();
+  same(`Pay button: it then starts a checkout, once (${from})`, account.checkouts, 1);
+  await page.context().close();
+}
+
 async function notShown(state, query, plan) {
-  const { page } = await billing(state, query, {}, plan);
+  const { page, account } = await billing(state, query, {}, plan);
   await page.clock.runFor(25_000);
   await page.waitForTimeout(300);
   check(`Billing: nobody else sees it (/billing${query}, ${plan})`, !(await slow(page).isVisible()) && !(await confirming(page).isVisible()));
+  if (plan === "demo") await payIs(page, "in a demo account", "Checkout is disabled in the demo", "disabled");
+  else {
+    await payIs(page, `on /billing${query}`, "Upgrade to Pro", "enabled");
+    await pay(page).click();
+    await page.getByText("No checkout in this check.").waitFor();
+    same(`Pay button: it starts a checkout, once (/billing${query})`, account.checkouts, 1);
+  }
   await page.context().close();
 }
 
@@ -370,6 +419,10 @@ try {
     "today in Los Angeles": () => defaultDate(state, "America/Los_Angeles", "2026-12-28T05:00:00Z", "2026-12-27"),
     "slow payment": () => slowPayment(state),
     "Pro while waiting": () => proWhileWaiting(state),
+    "leaving a locked page": async () => {
+      await leaveByMenu(state, "confirming");
+      await leaveByMenu(state, "slow");
+    },
     "message not shown": async () => {
       await notShown(state, "", "free");
       await notShown(state, "?status=cancelled", "free");
