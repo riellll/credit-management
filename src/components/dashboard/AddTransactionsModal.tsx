@@ -115,20 +115,23 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ transactions: payload }),
       });
-      const json = await res.json();
-      if (!res.ok || !Array.isArray(json.results)) throw new Error(json.error ?? "Save failed");
+      // A host's own error page is not JSON.
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !Array.isArray(json?.results)) throw new Error(json?.error ?? "Save failed");
       // Added rows leave the form, so saving again cannot send them twice.
       // Skipped ones stay, to show which they are and to be corrected.
       const skipped = rows.filter((_, i) => json.results[i]?.status !== "added");
       setRows(skipped.length > 0 ? skipped : [emptyRow()]);
       setResult({ added: rows.length - skipped.length, skipped: skipped.length });
       setState("done");
-      await invalidateTransactions(queryClient, sessionData.user.id);
-      router.refresh(); // keep the analytics server component in sync
       onSaved?.();
     } catch (err) {
       setErrorMsg((err as Error).message);
       setState("error");
+    } finally {
+      // Whatever the answer was: a request that failed may still have saved rows.
+      void invalidateTransactions(queryClient, sessionData.user.id);
+      router.refresh(); // keep the analytics server component in sync
     }
   }
 
@@ -275,17 +278,20 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
             </svg>
             Add another transaction
           </button>
+        </div>
 
-          {/* Error */}
+        {/* What the last save did. Outside the scrolling rows, so a long form
+            never hides it. */}
+        <div className={state === "error" || state === "done" ? "px-6 pt-2 pb-4 shrink-0" : undefined}>
           {state === "error" && (
-            <p style={{ fontSize: "13px", color: "#EF4444", marginTop: "12px" }}>{errorMsg}</p>
+            <p style={{ fontSize: "13px", color: "#EF4444" }}>{errorMsg}</p>
           )}
 
-          {/* Result. Always rendered: screen readers only announce text added to
-              a status element that was already there. */}
+          {/* Always rendered: screen readers only announce text added to a
+              status element that was already there. */}
           <div role="status">
             {state === "done" && (
-              <div className="flex items-start gap-2" style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--text-primary)", marginTop: "12px" }}>
+              <div className="flex items-start gap-2" style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--text-primary)" }}>
                 {result.added > 0 ? (
                   <Check size={16} color="#36B76B" strokeWidth={2.5} aria-hidden="true" className="shrink-0 mt-0.5" />
                 ) : (

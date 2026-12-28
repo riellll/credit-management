@@ -334,6 +334,55 @@ async function addManually(state, options = {}, name = "", day = "2024-06-20") {
   await page.context().close();
 }
 
+/** Twelve rows, more than the form can show at once. The answers are made here. */
+async function longForm(state, options = {}, name = "desktop") {
+  const { page, panel } = await open(state, options);
+  await button(panel, "Close assistant").press("Enter");
+  if (options.viewport) await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("button", { name: "Add Manually" }).click();
+  const modal = page.locator("div.fixed").filter({ hasText: "Add Transactions Manually" }).last();
+  let reply;
+  let loads = 0;
+  await page.route("**/api/transactions/manual", (route) => route.fulfill(reply));
+  page.on("request", (r) => (loads += r.method() === "GET" && new URL(r.url()).pathname === "/api/transactions" ? 1 : 0));
+  for (let n = 0; n < 12; n++) {
+    if (n) await modal.getByRole("button", { name: "Add another transaction" }).click();
+    await modal.getByPlaceholder("e.g. Groceries").nth(n).fill("Taho");
+    await modal.getByPlaceholder("0.00").nth(n).fill("25");
+  }
+  const rows = modal.locator(".overflow-y-auto");
+  check(`Long form, ${name}: the rows do not all fit`, await rows.evaluate((el) => el.scrollHeight > el.clientHeight));
+  /** Whether the whole message shows, with the rows at their start and at their end. */
+  const shows = async (text) => {
+    const message = modal.getByText(text);
+    await message.waitFor();
+    const seen = [];
+    for (const end of [false, true]) {
+      await rows.evaluate((el, end) => el.scrollTo(0, end ? el.scrollHeight : 0), end);
+      seen.push(await message.evaluate((el) => {
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        return [top + 2, bottom - 2].every((y) => el.contains(document.elementFromPoint((left + right) / 2, y)) || document.elementFromPoint(left + 4, y) === el);
+      }));
+    }
+    return seen;
+  };
+  const save = modal.getByRole("button", { name: /^Save \d/ });
+
+  reply = { status: 502, contentType: "text/html", body: "<html>Bad gateway</html>" };
+  loads = 0;
+  await save.click();
+  same(`Long form, ${name}: an answer that is not JSON reads "Save failed", in view`, await shows(/^Save failed$/), [true, true]);
+  for (let i = 0; i < 50 && !loads; i++) await page.waitForTimeout(100);
+  check(`Long form, ${name}: the page is refreshed after a failed save`, loads > 0);
+  await shot(page, `long-failed-${name}`);
+
+  reply = { status: 201, json: { success: true, results: Array(12).fill({ status: "duplicate" }), groups: [] } };
+  await save.click();
+  same(`Long form, ${name}: the result is in view`, await shows(/^Nothing was added/), [true, true]);
+  await shot(page, `long-skipped-${name}`);
+  await page.context().close();
+}
+
 // ── On a phone ──────────────────────────────────────────────────────────────
 async function phone(state, colorScheme, month) {
   const options = { viewport: { width: 375, height: 812 }, colorScheme };
@@ -407,6 +456,8 @@ try {
     "the keyboard": () => keyboard(state),
     "the page updates": () => pageUpdates(state),
     "Add Manually": () => addManually(state),
+    "a long form": () => longForm(state),
+    "a long form on a phone": () => longForm(state, { viewport: { width: 375, height: 812 } }, "phone"),
     "phone, light": () => phone(state, "light", "2024-07"),
     "phone, dark": () => phone(state, "dark", "2024-08"),
     "scheduled jobs": () => scheduledJobs(),
