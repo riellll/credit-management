@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { MAX_TITLE_LENGTH } from "@/lib/import-rows";
+import { localToday } from "@/lib/utils";
 
 type TxType = "wallet" | "cash";
 
@@ -24,7 +25,7 @@ interface Props {
 
 function emptyRow(): Row {
   return {
-    date: new Date().toISOString().split("T")[0],
+    date: localToday(),
     description: "",
     amount: "",
     type: "wallet",

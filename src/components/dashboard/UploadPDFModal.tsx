@@ -20,6 +20,7 @@ import {
   type DraftRow,
 } from "@/lib/csv-import";
 import { MAX_IMPORT_ROWS, rowProblems, type RowProblem } from "@/lib/import-rows";
+import { localToday } from "@/lib/utils";
 
 type ParsedTx = {
   date?: string | null;
@@ -63,12 +64,6 @@ function fileKind(f: File): FileKind | null {
   if (f.type === "application/pdf" || name.endsWith(".pdf")) return "pdf";
   if (f.type === "text/csv" || name.endsWith(".csv")) return "csv";
   return null;
-}
-
-/** Today in the user's timezone — toISOString() would give UTC's date. */
-function localToday(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function pdfToDraft(tx: ParsedTx): DraftRow {

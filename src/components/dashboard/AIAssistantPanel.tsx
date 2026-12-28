@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useAIChat } from "./ai/AIChatContext";
 import { MAX_MESSAGE_CHARS } from "@/lib/chat-limits";
+import { localToday } from "@/lib/utils";
 
 type ChatContentBlock =
   | { type: "text"; text: string }
@@ -52,10 +53,6 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
 const VALID_TX_TYPES: ProposedTransaction["type"][] = ["wallet", "cash"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-function todayIso(): string {
-  return new Date().toISOString().split("T")[0];
-}
-
 /** Coerces the model's raw tool_use input into a safe, well-typed proposal. Returns null if unusable. */
 function normalizeProposal(raw: unknown): ProposedTransaction | null {
   if (!raw || typeof raw !== "object") return null;
@@ -65,7 +62,7 @@ function normalizeProposal(raw: unknown): ProposedTransaction | null {
   if (!Number.isFinite(amount) || amount <= 0) return null;
 
   const description = typeof r.description === "string" && r.description.trim() ? r.description.trim() : "Expense";
-  const date = typeof r.date === "string" && DATE_RE.test(r.date) ? r.date : todayIso();
+  const date = typeof r.date === "string" && DATE_RE.test(r.date) ? r.date : localToday();
   const type = VALID_TX_TYPES.includes(r.type as ProposedTransaction["type"])
     ? (r.type as ProposedTransaction["type"])
     : "cash";
