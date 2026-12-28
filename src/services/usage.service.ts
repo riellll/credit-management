@@ -7,7 +7,14 @@ import { CHAT_LIMITS, FREE_GLOBAL_USAGE_KEY, freeGlobalChatDailyCap, type PlanId
 import { DEMO_GLOBAL_USAGE_KEY, demoGlobalChatDailyCap } from '@/lib/demo';
 
 export type QuotaResult =
-  | { allowed: true; plan: PlanId; dailyRemaining: number; monthlyRemaining: number }
+  | {
+      allowed: true;
+      plan: PlanId;
+      dailyRemaining: number;
+      monthlyRemaining: number;
+      /** Gives this message back. Call it only if no part of a reply was received. */
+      refund: () => Promise<void>;
+    }
   | { allowed: false; plan: PlanId; reason: 'daily' | 'monthly'; message: string; upgradable: boolean };
 
 function periodKeys(now = new Date()): { dayKey: string; monthKey: string } {
@@ -62,6 +69,12 @@ async function releaseSlot(key: string, period: string): Promise<void> {
 }
 
 /**
+ * Failed AI messages one account gets back per UTC day. Without a bound,
+ * someone could send failing requests all day and never reach a limit.
+ */
+const CHAT_REFUNDS_PER_DAY = 10;
+
+/**
  * Takes one message from the user's daily and monthly allowance, and for a demo
  * sandbox or a free account from the allowance its whole plan shares today.
  * Returns whether the request is allowed.
@@ -74,6 +87,10 @@ async function releaseSlot(key: string, period: string): Promise<void> {
  * Each counter is claimed atomically (see claimSlot). When a later counter
  * refuses, the ones already claimed are released, so a refused request costs
  * nothing against the allowance.
+ *
+ * `taken` records those claims with their periods. `refund` returns exactly
+ * them, so a message counted just before midnight is taken off that day, and a
+ * counter added here later is given back too.
  */
 export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
   await connectDB();
@@ -83,7 +100,16 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
   const limits = CHAT_LIMITS[plan];
   const canUpgrade = plan === 'free';
 
-  const dayCount = await claimSlot(userId, dayKey, limits.daily);
+  const taken: { key: string; period: string }[] = [];
+  const take = async (key: string, period: string, cap: number) => {
+    const count = await claimSlot(key, period, cap);
+    if (count !== null) taken.push({ key, period });
+    return count;
+  };
+  // Emptying the list first means nothing can be given back twice.
+  const giveBack = () => Promise.all(taken.splice(0).map(({ key, period }) => releaseSlot(key, period)));
+
+  const dayCount = await take(userId, dayKey, limits.daily);
   if (dayCount === null) {
     return {
       allowed: false,
@@ -96,9 +122,9 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
     };
   }
 
-  const monthCount = await claimSlot(userId, monthKey, limits.monthly);
+  const monthCount = await take(userId, monthKey, limits.monthly);
   if (monthCount === null) {
-    await releaseSlot(userId, dayKey);
+    await giveBack();
     return {
       allowed: false,
       plan,
@@ -114,8 +140,8 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
   // create N sandboxes gets N times that allowance, and sandbox creation is
   // public. This shared counter is what actually bounds the daily Anthropic
   // bill, no matter how many sandboxes exist.
-  if (plan === 'demo' && (await claimSlot(DEMO_GLOBAL_USAGE_KEY, dayKey, demoGlobalChatDailyCap())) === null) {
-    await Promise.all([releaseSlot(userId, dayKey), releaseSlot(userId, monthKey)]);
+  if (plan === 'demo' && (await take(DEMO_GLOBAL_USAGE_KEY, dayKey, demoGlobalChatDailyCap())) === null) {
+    await giveBack();
     return {
       allowed: false,
       plan,
@@ -131,8 +157,8 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
   // this shared counter is what bounds the daily Claude bill from free usage.
   // Pro is outside it (see freeGlobalChatDailyCap), which is also why a free
   // user refused here is told an upgrade would get them through.
-  if (plan === 'free' && (await claimSlot(FREE_GLOBAL_USAGE_KEY, dayKey, freeGlobalChatDailyCap())) === null) {
-    await Promise.all([releaseSlot(userId, dayKey), releaseSlot(userId, monthKey)]);
+  if (plan === 'free' && (await take(FREE_GLOBAL_USAGE_KEY, dayKey, freeGlobalChatDailyCap())) === null) {
+    await giveBack();
     return {
       allowed: false,
       plan,
@@ -149,6 +175,17 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
     plan,
     dailyRemaining: limits.daily - dayCount,
     monthlyRemaining: limits.monthly - monthCount,
+    refund: async () => {
+      try {
+        if (!taken.length) return;
+        if ((await claimSlot(userId, `chat-refund-${dayKey}`, CHAT_REFUNDS_PER_DAY)) === null) return;
+        await giveBack();
+      } catch (error) {
+        // The caller is already handling the failure that led here, and that is
+        // the one the user should hear about.
+        console.error('Failed to give back an AI message:', error);
+      }
+    },
   };
 }
 

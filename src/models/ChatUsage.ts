@@ -6,6 +6,7 @@ import mongoose, { Schema, Model } from 'mongoose';
  *   - "day:YYYY-MM-DD"         → daily AI messages
  *   - "month:YYYY-MM"          → monthly AI messages
  *   - "upload-day:YYYY-MM-DD"  → daily PDF uploads
+ *   - "chat-refund-day:YYYY-MM-DD" → failed AI messages given back that day
  */
 export interface IChatUsage {
   user_id: string;

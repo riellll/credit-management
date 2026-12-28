@@ -136,6 +136,9 @@ export async function POST(request: NextRequest) {
       events = await startStream(provider.stream({ system, messages }));
     } catch (error) {
       console.error(`Chat API error (${provider.id}):`, error);
+      // Nothing was answered, so the message is given back. Once a reply has
+      // started it has been paid for, and it counts even if it then breaks off.
+      await quota.refund();
       const described = provider.describeError(error);
       if (described) {
         return NextResponse.json({ error: described.message }, { status: described.status });
