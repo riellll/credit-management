@@ -46,6 +46,7 @@ function buildWeekData(savedTransactions: SavedTransaction[]) {
 
 export default function ActivityChart({ savedTransactions }: Props) {
   const { monday, card, own } = buildWeekData(savedTransactions);
+  const hasRows = savedTransactions.some((s) => s.data.length > 0);
   const max = Math.max(...card, ...own, 1);
   const chartH = 180;
 
@@ -99,7 +100,9 @@ export default function ActivityChart({ savedTransactions }: Props) {
       {/* Chart */}
       {monday === null ? (
         <p style={{ fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", padding: "24px 0" }}>
-          No spend data yet. Upload a PDF bank statement to get started.
+          {hasRows
+            ? "No spending dated up to today. Check the dates of your transactions."
+            : "No spend data yet. Upload a PDF bank statement to get started."}
         </p>
       ) : (
       <div className="flex gap-3">

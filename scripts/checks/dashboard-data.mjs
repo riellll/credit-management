@@ -106,10 +106,9 @@ async function whichWeek(state) {
     await answer(page, rows.length ? [rows] : []);
     await dashboard(page);
   };
-  const EMPTY = "No spend data yet. Upload a PDF bank statement to get started.";
-  const isEmpty = async (name) => {
+  const isEmpty = async (name, message) => {
     const text = await activity(page).innerText();
-    check(name, text.includes(EMPTY) && !/this week/i.test(text) && (await bars(page)).length === 0 && (await weekLabel(page)) === "no label", text);
+    check(name, text.includes(message) && !/this week/i.test(text) && (await bars(page)).length === 0 && (await weekLabel(page)) === "no label", text);
   };
 
   await show([{ date: "2026-12-02", amount: 80 }, { date: "2027-12-15", amount: 999 }]);
@@ -119,9 +118,9 @@ async function whichWeek(state) {
   await show([{ date: "2026-12-09", amount: 80 }, { date: "2026-12-16", amount: null }]);
   same("A week with no spending in it is passed over", await weekLabel(page), "Dec 7 – 13, 2026");
   await show([{ date: "2027-12-15", amount: 999 }]);
-  await isEmpty("With only future rows, the chart says there is nothing yet");
+  await isEmpty("With only future rows, the chart says to check their dates", "No spending dated up to today. Check the dates of your transactions.");
   await show([]);
-  await isEmpty("With no rows, too");
+  await isEmpty("With no rows, it says there is nothing yet", "No spend data yet. Upload a PDF bank statement to get started.");
   await page.context().close();
 }
 
