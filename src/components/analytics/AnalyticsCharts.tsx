@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
-import { monthNumber, spendOf, spendByType, type StatementType } from "@/lib/transactions";
+import { monthNumber, spendOf, spendByType, statementTypeLabel, type StatementType } from "@/lib/transactions";
+import { plural } from "@/lib/utils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -108,27 +109,30 @@ function RingChart({ card, own }: { card: number; own: number }) {
   const ownDash = (ownPct / 100) * circ;
   const cardDash = (cardPct / 100) * circ;
   const gap = 3;
+  // Never negative, which would draw a full ring for a very small share.
+  const dash = (length: number) => `${Math.max(length - gap, 0)} ${circ - Math.max(length - gap, 0)}`;
   const grand = card + own;
 
   return (
     <svg width="140" height="140" viewBox="0 0 140 140">
       <circle cx="70" cy="70" r={r} fill="none" stroke="var(--border-base)" strokeWidth="14" />
-      <circle
+      {/* Not drawn for a share of 0, where the round ends would leave a dot. */}
+      {card > 0 && <circle
         cx="70" cy="70" r={r}
         fill="none" stroke="#36B76B" strokeWidth="14"
-        strokeDasharray={`${cardDash - gap} ${circ - (cardDash - gap)}`}
+        strokeDasharray={dash(cardDash)}
         strokeDashoffset={circ / 4}
         strokeLinecap="round"
         style={{ animation: "drawRing 1s ease-out 0.3s both", transformOrigin: "center" }}
-      />
-      <circle
+      />}
+      {own > 0 && <circle
         cx="70" cy="70" r={r}
         fill="none" stroke="#F4A13A" strokeWidth="14"
-        strokeDasharray={`${ownDash - gap} ${circ - (ownDash - gap)}`}
+        strokeDasharray={dash(ownDash)}
         strokeDashoffset={circ / 4 - cardDash}
         strokeLinecap="round"
         style={{ animation: "drawRing 1s ease-out 0.5s both", transformOrigin: "center" }}
-      />
+      />}
       <text x="70" y="65" textAnchor="middle" style={{ fontSize: "11px", fill: "var(--text-tertiary)", fontWeight: 500 }}>Total spend</text>
       <text x="70" y="82" textAnchor="middle" style={{ fontSize: "15px", fill: "var(--text-primary)", fontWeight: 700 }}>
         ₱{grand >= 1000 ? `${(grand / 1000).toFixed(1)}K` : grand.toFixed(0)}
@@ -285,7 +289,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
   const maxMonthly = Math.max(...bars.flatMap((b) => [b.card, b.own]), 1);
   const hasMonthlyData = bars.some((b) => b.card > 0 || b.own > 0);
   // A source last used before the latest 12 months has spending but no bars.
-  const onlyOlderSpend = !hasMonthlyData && [...byMonth.values()].some((b) => b.card > 0 || b.own > 0);
+  // The message then names the month to choose in the filter.
+  const spentMonths = [...byMonth].filter(([, b]) => b.card > 0 || b.own > 0).map(([m]) => m);
+  const lastSpent = !hasMonthlyData && spentMonths.length > 0 ? monthLabel(Math.max(...spentMonths)) : null;
   const chartH = 140;
   const topCategory = categoryMap[0];
   const cardShare = totalSpend > 0 ? (cardTotal / totalSpend) * 100 : 0;
@@ -353,6 +359,10 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           aria-label="Month"
           value={month === "all" ? "all" : String(month)}
           onChange={(e) => setMonth(e.target.value === "all" ? "all" : Number(e.target.value))}
+          // Browsers outline a clicked dropdown too, so only the keyboard shows it.
+          onPointerDown={(e) => { e.currentTarget.style.outline = "none"; }}
+          onKeyDown={(e) => { e.currentTarget.style.outline = ""; }}
+          onBlur={(e) => { e.currentTarget.style.outline = ""; }}
           style={{
             padding: "8px 30px 8px 12px",
             fontSize: "12px",
@@ -361,7 +371,6 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             backgroundColor: "var(--surface)",
             border: "1px solid var(--border-base)",
             borderRadius: "8px",
-            outline: "none",
             cursor: "pointer",
             appearance: "none",
             WebkitAppearance: "none",
@@ -405,7 +414,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         {/* Stat cards */}
         <div className="md:col-span-2 grid grid-cols-2 gap-4">
           {[
-            { label: "Total Spend", value: fmt(totalSpend), sub: `${allTxs.filter(t => spendOf(t.amount) > 0).length} transactions`, color: "#F4A13A", info: "Everything you spent across the selected source and month." },
+            { label: "Total Spend", value: fmt(totalSpend), sub: plural(allTxs.filter(t => spendOf(t.amount) > 0).length, "transaction"), color: "#F4A13A", info: "Everything you spent across the selected source and month." },
             { label: "On Credit Card", value: fmt(cardTotal), sub: "borrowed", color: "#36B76B", info: "Spending charged to a credit card — money you owe rather than money you had." },
             { label: "Card Share", value: `${cardShare.toFixed(1)}%`, sub: "of total spend", color: cardShare >= 50 ? "#F4A13A" : "#36B76B", info: "Proportion of your spending that went on a credit card rather than a wallet or cash." },
             { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6", info: "The category you spent the most on, with the amount that went to it." },
@@ -454,9 +463,11 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
 
         {!hasMonthlyData ? (
           <p style={{ fontSize: "13px", color: "var(--text-tertiary)", textAlign: "center", padding: "24px 0" }}>
-            {onlyOlderSpend
-              ? `No spending from this source in the latest ${CHART_MONTHS} months. Choose an older month to see it.`
-              : "No spend data for the selected filters yet."}
+            {lastSpent === null
+              ? "No spend data for the selected filters yet."
+              : view === "all"
+              ? `No spending in the latest ${CHART_MONTHS} months. Last spending in ${lastSpent}.`
+              : `No ${statementTypeLabel(view).toLowerCase()} spending in the latest ${CHART_MONTHS} months. Last used in ${lastSpent}.`}
           </p>
         ) : (
         <div className="flex gap-3 max-sm:gap-2">

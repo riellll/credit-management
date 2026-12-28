@@ -1,6 +1,7 @@
-// Local-only check for two things: months on Analytics keep their own year in
-// every time zone, and deleting a user removes that person's data and nobody
-// else's. The Analytics part runs in a throwaway demo account.
+// Local-only check for two things. Analytics: months keep their own year in every
+// time zone, a source used only long ago names its last month, and the month
+// filter shows keyboard focus. This part runs in throwaway demo accounts. And
+// deleting a user removes that person's data and nobody else's.
 //
 // The deletion part needs an admin, so it is skipped unless ADMIN_EMAILS names a
 // made-up address (…@example.invalid), both for the app and here: in .env.local,
@@ -58,18 +59,27 @@ const barsOf = (rows, only = null) =>
 // Cash was only ever used in the oldest month, so it has no bar in the latest 12.
 const CASH = { date: `${DATA[0].month}-10`, title: "Market", amount: 500 };
 
-async function fill({ context }) {
+/** Replaces the sample data. `sets` is a list of [source, rows]. */
+async function fill({ context }, sets) {
   const url = `${BASE}/api/transactions`;
   const { transactions } = await (await context.request.get(url)).json();
   for (const s of transactions) await context.request.delete(url, { data: { type: "statement", statement_id: s.id } });
-  const rows = (day, key) => DATA.map((d) => ({ date: `${d.month}-${day}`, title: "Groceries", amount: d[key] }));
-  for (const [type, transactions] of [["credit_card", rows("01", "card")], ["wallet", rows("20", "own")], ["cash", [CASH]]]) {
+  for (const [type, transactions] of sets) {
     const response = await context.request.post(url, {
       data: { transaction_name: `Check ${type}`, statement_type: type, transactions },
     });
     if (!response.ok()) throw new Error(`could not add rows: ${response.status()}`);
   }
 }
+
+const rows = (day, key) => DATA.map((d) => ({ date: `${d.month}-${day}`, title: "Groceries", amount: d[key] }));
+const MAIN = [["credit_card", rows("01", "card")], ["wallet", rows("20", "own")], ["cash", [CASH]]];
+// Cash fills the latest 12 months. The other source stopped before them, after
+// three months listed out of order. Its rows are on the 1st, as above.
+const stopped = (type) => [
+  ["cash", DATA.slice(-12).map((d) => ({ date: `${d.month}-15`, title: "Market", amount: 100 }))],
+  [type, ["2024-02", "2024-09", "2024-05"].map((m) => ({ date: `${m}-01`, title: "Groceries", amount: 50 }))],
+];
 
 async function open(storageState, options, path) {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, storageState, ...options });
@@ -111,10 +121,59 @@ async function analytics(state, timezoneId) {
   check(`${timezoneId}: a month with no cash spending says there is none`, await says(none));
   await select.selectOption("all");
   same("cash last used before the latest 12 months still counts in the total", await totalSpend(page), `₱${CASH.amount}`);
-  check(`${timezoneId}: the chart then says to choose an older month, not that there is none`,
-    (await says("No spending from this source in the latest 12 months. Choose an older month to see it.")) && !(await says(none)));
+  check(`${timezoneId}: the chart then names the month cash was last used, not that there is none`,
+    (await says("No cash spending in the latest 12 months. Last used in May 2024.")) && !(await says(none)));
   await select.selectOption({ label: label(DATA[0]) });
   same("choosing that month shows its bar", await barTitles(page), [`${label(DATA[0])} credit card: ₱0`, `${label(DATA[0])} wallet & cash: ₱${CASH.amount}`]);
+  await page.context().close();
+}
+
+/** A source last used before the latest 12 months, and one never used at all. */
+async function lastUsed(state, timezoneId, [stoppedName, unusedName]) {
+  const page = await open(state, { timezoneId }, "/analytics");
+  const choose = (name) => page.locator("main").getByRole("button", { name, exact: true }).click();
+  const message = async () => (await page.locator("main").getByText(/^No .*spend/).allInnerTexts())[0];
+  const same = (name, got, want) => check(`${timezoneId}: ${name}`, got === want, `got ${got}`);
+  await choose(stoppedName);
+  same(`${stoppedName}, used in three older months, names the newest`, await message(),
+    `No ${stoppedName.toLowerCase()} spending in the latest 12 months. Last used in Sep 2024.`);
+  // The ring must not show the colour of a source that has no spending.
+  const ring = await page.locator("main svg circle[stroke^='#']").evaluateAll((els) => els.map((el) => el.getAttribute("stroke")));
+  same(`${stoppedName} alone fills the ring with its own colour`, String(ring), stoppedName === "Credit card" ? "#36B76B" : "#F4A13A");
+  await choose(unusedName);
+  same(`${unusedName}, never used, names no month`, await message(), "No spend data for the selected filters yet.");
+  await page.context().close();
+}
+
+/** The month filter shows the same keyboard outline as the buttons beside it. */
+async function monthFocus(state, theme) {
+  const page = await open(state, { colorScheme: theme }, "/analytics");
+  await page.evaluate((t) => localStorage.setItem("theme", t), theme);
+  await page.reload({ waitUntil: "networkidle" });
+  const focused = async () => {
+    await page.waitForTimeout(300); // the buttons animate their outline
+    return page.evaluate(() => {
+      const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(document.activeElement);
+      return { on: document.activeElement.tagName, outline: outlineStyle === "none" ? "none" : `${outlineStyle} ${outlineWidth} ${outlineColor}` };
+    });
+  };
+  await page.getByLabel("Month", { exact: true }).click();
+  const clicked = await focused();
+  check(`${theme}: a mouse click puts no outline on the month filter`, clicked.on === "SELECT" && clicked.outline === "none", JSON.stringify(clicked));
+  await page.keyboard.press("Escape"); // closes the list
+  await page.keyboard.press("ArrowDown");
+  const keyed = await focused();
+  check(`${theme}: a key press after the click brings the outline back`, keyed.on === "SELECT" && keyed.outline !== "none", JSON.stringify(keyed));
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Month", { exact: true }).selectOption("all");
+  await page.locator("main").getByRole("button", { name: "Cash", exact: true }).click();
+  await page.keyboard.press("Tab");
+  const filter = await focused();
+  if (shots) await page.screenshot({ path: `${shots}/focus-${theme}.png` });
+  await page.keyboard.press("Shift+Tab");
+  const button = await focused();
+  check(`${theme}: Tab shows the month filter with the outline its neighbours have`,
+    filter.on === "SELECT" && button.on === "BUTTON" && filter.outline !== "none" && filter.outline === button.outline, JSON.stringify({ filter, button }));
   await page.context().close();
 }
 
@@ -293,12 +352,17 @@ async function deletion() {
 }
 
 try {
-  const demo = await demoAccount();
-  await fill(demo);
-  const state = await demo.context.storageState();
+  const [state, cardStopped, walletStopped] = await Promise.all([MAIN, stopped("credit_card"), stopped("wallet")].map(async (sets) => {
+    const demo = await demoAccount();
+    await fill(demo, sets);
+    return demo.context.storageState();
+  }));
   const outcomes = await Promise.allSettled([
     // Los Angeles is where a date read as UTC lands on the day before.
     ...["America/Los_Angeles", "Asia/Manila"].map((zone) => analytics(state, zone).then(() => badges(state, zone))),
+    ...["America/Los_Angeles", "Asia/Manila"].map((zone) =>
+      lastUsed(cardStopped, zone, ["Credit card", "Wallet"]).then(() => lastUsed(walletStopped, zone, ["Wallet", "Credit card"]))),
+    monthFocus(state, "light").then(() => monthFocus(state, "dark")),
     readable(state, "light").then(() => readable(state, "dark")),
     deletion(),
   ]);

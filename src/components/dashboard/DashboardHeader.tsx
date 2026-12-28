@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTransactions } from "@/hooks/useTransactions";
 import UploadPDFModal from "./UploadPDFModal";
 import { downloadExport } from "@/lib/csv-import";
+import { plural } from "@/lib/utils";
 
 interface Props {
   headingRef: React.RefObject<HTMLHeadingElement | null>;
@@ -37,7 +38,7 @@ export default function DashboardHeader({ headingRef }: Props) {
               : loading
               ? "Loading..."
               : savedTransactions.length > 0
-              ? `${savedTransactions.length} statement${savedTransactions.length !== 1 ? "s" : ""} · ${savedTransactions.flatMap(s => s.data).length} total transactions`
+              ? `${plural(savedTransactions.length, "statement")} · ${plural(savedTransactions.flatMap(s => s.data).length, "total transaction")}`
               : "Upload a PDF statement or a CSV to get started"}
           </p>
         </div>
