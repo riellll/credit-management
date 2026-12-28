@@ -42,8 +42,11 @@ export async function DELETE(
     // Connect to MongoDB
     await connectDB();
 
-    // Sessions go first, so the person cannot add rows while theirs are being
-    // deleted. Native collection, not the model: Better Auth stores `userId` in
+    // Sessions go first, so the person cannot start a new request while their
+    // rows are being deleted. An import already running can still save its rows
+    // afterwards; calling this route again clears them.
+    //
+    // Native collection, not the model: Better Auth stores `userId` in
     // session/account as an ObjectId, and the model would cast the query to a
     // string that matches nothing — see authUserIdFilter.
     const sessionResult = await BetterAuthSession.collection.deleteMany({ userId: authUserIdFilter(userId) });
