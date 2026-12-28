@@ -1,4 +1,5 @@
 import { getTransactionsByUser } from '@/services/transaction.service';
+import { isValidTxDate } from '@/lib/import-rows';
 import { spendOf, spendByType, statementTypeLabel } from '@/lib/transactions';
 
 /**
@@ -51,7 +52,23 @@ export const PROPOSE_TRANSACTION = {
   },
 };
 
-export function buildSystemPrompt(transactions: Awaited<ReturnType<typeof getTransactionsByUser>>): string {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The date the assistant treats as today. The browser sends the user's own,
+ * because in the Philippines the UTC date is still yesterday until 8 AM. It goes
+ * into the prompt, so only a real date that some time zone could be on is used.
+ */
+export function promptToday(sent: unknown, now = new Date()): string {
+  const utc = now.toISOString().split('T')[0];
+  if (!isValidTxDate(sent)) return utc;
+  return Math.abs(Date.parse(sent) - Date.parse(utc)) <= DAY_MS ? sent : utc;
+}
+
+export function buildSystemPrompt(
+  transactions: Awaited<ReturnType<typeof getTransactionsByUser>>,
+  today: string
+): string {
   const allTxs = transactions.flatMap((s) => s.data.map((t) => ({ ...t, type: t.type ?? s.type })));
   const totalSpend = allTxs.reduce((sum, t) => sum + spendOf(t.amount), 0);
   const bySource = spendByType(allTxs);
@@ -66,8 +83,6 @@ export function buildSystemPrompt(transactions: Awaited<ReturnType<typeof getTra
   const statementList = transactions
     .map((s) => `- ${s.transaction_name} (${s.type}, ${s.data.length} transactions)`)
     .join('\n');
-
-  const today = new Date().toISOString().split('T')[0];
 
   return `You are Spendwise AI, a friendly and knowledgeable financial assistant. You help the user understand their bank statement data, provide general personal finance advice, and can add new expense transactions for them when they describe a purchase or share a photo of a receipt.
 

@@ -81,31 +81,33 @@ export function withOccurrence<T>(rows: T[], key: (row: T) => string): { row: T;
 }
 
 type BulkError = {
-  insertedDocs?: unknown[];
+  insertedDocs?: { fingerprint: string }[];
   writeErrors?: { err?: { code?: number }; code?: number }[];
 };
 
 /**
- * insertMany, tolerating duplicate-key rejections but nothing else.
+ * insertMany, tolerating duplicate-key rejections but nothing else. Returns the
+ * fingerprints of the rows that were written.
  *
  * `ordered: false` lets every non-duplicate row land even when some rows in
  * the batch are already held — important when a statement overlaps one that
  * was imported earlier.
  */
-async function insertSkippingDuplicates(docs: Record<string, unknown>[]): Promise<number> {
-  if (!docs.length) return 0;
+async function insertSkippingDuplicates(docs: { fingerprint: string }[]): Promise<Set<string>> {
+  if (!docs.length) return new Set();
   try {
     const written = await Transaction.insertMany(docs, { ordered: false });
-    return written.length;
+    return new Set(written.map((d) => d.fingerprint));
   } catch (error) {
     const bulk = error as BulkError;
-    if (!Array.isArray(bulk.insertedDocs)) throw error;
-
+    // Mongoose sets `insertedDocs` on every error, a lost connection included,
+    // so only the write errors say whether the rows were duplicates. With none,
+    // nothing was compared, and calling the rows duplicates would be false.
     const failures = bulk.writeErrors ?? [];
-    const notDuplicate = failures.filter((w) => (w.err?.code ?? w.code) !== DUPLICATE_KEY);
-    if (notDuplicate.length) throw error;
+    const onlyDuplicates = failures.length > 0 && failures.every((w) => (w.err?.code ?? w.code) === DUPLICATE_KEY);
+    if (!onlyDuplicates || !bulk.insertedDocs) throw error;
 
-    return bulk.insertedDocs.length;
+    return new Set(bulk.insertedDocs.map((d) => d.fingerprint));
   }
 }
 
@@ -140,7 +142,7 @@ export async function createTransactions(
     fingerprint: buildFingerprint(row.date, row.amount, statementType, occurrence),
   }));
 
-  const inserted = await insertSkippingDuplicates(docs);
+  const { size: inserted } = await insertSkippingDuplicates(docs);
 
   return {
     id: statementId.toString(),
@@ -161,17 +163,25 @@ export type ManualTxInput = {
   type: ManualTxType;
 };
 
+/** `duplicate`: not written, because this user already holds an identical row. */
+export type ManualRowStatus = 'added' | 'duplicate';
+
 // Manual entries are grouped by their own date (+ type, since a statement group
 // carries a single type). Each distinct group becomes its own statement.
+// `rowStatuses` has one entry per row, in the order given: only the insert knows
+// which of several rows was rejected, so callers must not work it out themselves.
 export async function createManualTransactions(
   rows: ManualTxInput[],
   userId: string
-): Promise<ImportResult[]> {
+): Promise<{ groups: ImportResult[]; rowStatuses: ManualRowStatus[] }> {
   await connectDB();
 
-  const groups = new Map<string, { statementId: Types.ObjectId; name: string; rows: ManualTxInput[] }>();
+  const groups = new Map<
+    string,
+    { statementId: Types.ObjectId; name: string; rows: (ManualTxInput & { position: number })[] }
+  >();
 
-  for (const row of rows) {
+  for (const [position, row] of rows.entries()) {
     const key = `${row.date}__${row.type}`;
     if (!groups.has(key)) {
       groups.set(key, {
@@ -180,10 +190,11 @@ export async function createManualTransactions(
         rows: [],
       });
     }
-    groups.get(key)!.rows.push(row);
+    groups.get(key)!.rows.push({ ...row, position });
   }
 
   const results: ImportResult[] = [];
+  const rowStatuses: ManualRowStatus[] = [];
 
   for (const group of groups.values()) {
     const docs = withOccurrence(
@@ -204,17 +215,20 @@ export async function createManualTransactions(
       };
     });
 
-    const inserted = await insertSkippingDuplicates(docs);
+    const written = await insertSkippingDuplicates(docs);
+    docs.forEach((doc, i) => {
+      rowStatuses[group.rows[i].position] = written.has(doc.fingerprint) ? 'added' : 'duplicate';
+    });
 
     results.push({
       id: group.statementId.toString(),
       transaction_name: group.name,
-      inserted,
-      duplicates: docs.length - inserted,
+      inserted: written.size,
+      duplicates: docs.length - written.size,
     });
   }
 
-  return results;
+  return { groups: results, rowStatuses };
 }
 
 export async function deleteStatement(statementId: string, userId: string): Promise<number> {

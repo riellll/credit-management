@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'crypto';
 import { headers } from 'next/headers';
 import { auth } from '@/lib/auth';
 
@@ -17,6 +18,18 @@ function adminEmails(): string[] {
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
+}
+
+/**
+ * Whether an Authorization header carries this secret, for routes called by a
+ * scheduler instead of a user. Compared in constant time, so how long a refusal
+ * takes says nothing about how much of a guess was right.
+ */
+export function hasBearerSecret(authorization: string | null, secret: string): boolean {
+  const expected = Buffer.from(`Bearer ${secret}`, 'utf8');
+  const provided = Buffer.from(authorization ?? '', 'utf8');
+  // timingSafeEqual throws on length mismatch, so screen for that first.
+  return expected.length === provided.length && timingSafeEqual(expected, provided);
 }
 
 /** Requires a valid session. Returns the session or a 401 result. */

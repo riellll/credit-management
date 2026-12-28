@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasBearerSecret } from '@/lib/authz';
 import { countActiveDemoUsers, sweepExpiredDemoSandboxes } from '@/services/demo.service';
 
 /**
@@ -21,8 +22,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Cron not configured' }, { status: 500 });
   }
 
-  const authHeader = request.headers.get('authorization');
-  if (authHeader !== `Bearer ${cronSecret}`) {
+  if (!hasBearerSecret(request.headers.get('authorization'), cronSecret)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

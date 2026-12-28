@@ -1,6 +1,10 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { TriangleAlert } from "lucide-react";
+import { useSession } from "@/lib/auth-client";
+import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { useAIChat } from "./ai/AIChatContext";
 import { MAX_MESSAGE_CHARS } from "@/lib/chat-limits";
 import { localToday } from "@/lib/utils";
@@ -21,9 +25,14 @@ type ProposedTransaction = {
 
 type ProposalState = {
   data: ProposedTransaction;
-  status: "pending" | "saving" | "saved" | "error";
+  // "duplicate": the server left it out, because the user already has one with
+  // the same date, amount and source. Editing the card makes it pending again.
+  status: "pending" | "saving" | "saved" | "duplicate" | "error";
   error?: string;
 };
+
+/** Whether the card can still be confirmed, alone or with "Confirm All". */
+const canConfirm = (p: ProposalState) => p.status === "pending" || p.status === "error";
 
 type Message = {
   role: "user" | "ai";
@@ -70,14 +79,25 @@ function normalizeProposal(raw: unknown): ProposedTransaction | null {
   return { date, description, amount, type };
 }
 
+const cardId = (messageIndex: number, proposalIndex: number) => `proposal-${messageIndex}-${proposalIndex}`;
+
 export default function AIAssistantPanel() {
   const { isOpen, close } = useAIChat();
+  const { data: sessionData } = useSession();
+  const queryClient = useQueryClient();
+  const router = useRouter();
   const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   const [attachment, setAttachment] = useState<{ dataUrl: string; base64: string; mediaType: string } | null>(null);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const feedRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Goes up when the conversation grows. Cards change `messages` too, and
+  // scrolling for those would hide the card the user is working on.
+  const [growth, setGrowth] = useState(0);
+  // The cards the last save left out, and whether to put the keyboard focus there.
+  const [skipped, setSkipped] = useState<{ messageIndex: number; cards: number[]; focus: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Which model answers this account. Only demo sandboxes can be on Gemini's
@@ -102,12 +122,36 @@ export default function AIAssistantPanel() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [growth]);
+
+  // "Not added" is no use out of sight, so make sure one of the cards shows it.
+  useEffect(() => {
+    if (!skipped) return;
+    const feed = feedRef.current?.getBoundingClientRect();
+    const cards = skipped.cards
+      .map((pi) => document.getElementById(cardId(skipped.messageIndex, pi)))
+      .filter((el) => el !== null);
+    if (!feed || cards.length === 0) return; // closed while saving
+
+    // "Confirm" is gone, and the focus with it, unless the user has moved on.
+    if (skipped.focus && document.activeElement === document.body) cards[0].querySelector("input")?.focus();
+
+    const notices = cards.map((el) => el.querySelector('[role="status"]') ?? el);
+    const inView = notices.some((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      return top >= feed.top && bottom <= feed.bottom;
+    });
+    if (!inView) notices[0].scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [skipped]);
+
+  // Cards are tracked by position, so while one is saving nothing may be
+  // removed: the result would land on another card.
+  const isSaving = messages.some((m) => m.proposals?.some((p) => p.status === "saving"));
 
   // Reset to a fresh thread. No persistence yet — this just clears the
   // current conversation back to the seeded greeting.
   const startNewConversation = () => {
-    if (isStreaming) return;
+    if (isStreaming || isSaving) return;
     setMessages(INITIAL_MESSAGES);
     setInput("");
     setAttachment(null);
@@ -142,7 +186,9 @@ export default function AIAssistantPanel() {
 
   if (!isOpen) return null;
 
+  /** For a reply that is arriving: it scrolls to the end. */
   const updateLastMessage = (updater: (msg: Message) => Message) => {
+    setGrowth((g) => g + 1);
     setMessages((prev) => {
       const next = [...prev];
       next[next.length - 1] = updater(next[next.length - 1]);
@@ -185,13 +231,14 @@ export default function AIAssistantPanel() {
     const apiMessages: ApiMessage[] = [...priorApiMessages, { role: "user", content: currentContent }];
 
     // Add an empty AI message we'll stream tokens into.
+    setGrowth((g) => g + 1);
     setMessages((prev) => [...prev, { role: "ai", content: "" }]);
 
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: apiMessages }),
+        body: JSON.stringify({ messages: apiMessages, today: localToday() }),
       });
 
       if (!res.ok || !res.body) {
@@ -209,7 +256,7 @@ export default function AIAssistantPanel() {
       const decoder = new TextDecoder();
       let buffer = "";
       let assistantText = "";
-      const proposals: ProposalState[] = [];
+      let proposalCount = 0;
 
       const handleLine = (line: string) => {
         if (!line.trim()) return;
@@ -227,9 +274,9 @@ export default function AIAssistantPanel() {
         } else if (event.type === "proposal") {
           const normalized = normalizeProposal(event.proposal);
           if (normalized) {
-            proposals.push({ data: normalized, status: "pending" });
-            const snapshot = [...proposals];
-            updateLastMessage((m) => ({ ...m, proposals: snapshot }));
+            proposalCount += 1;
+            // Added to what is there: an earlier card may already be confirmed.
+            updateLastMessage((m) => ({ ...m, proposals: [...(m.proposals ?? []), { data: normalized, status: "pending" }] }));
           }
         }
       };
@@ -244,16 +291,12 @@ export default function AIAssistantPanel() {
       }
       if (buffer.trim()) handleLine(buffer);
 
-      if (!assistantText.trim() && proposals.length === 0) {
+      if (!assistantText.trim() && proposalCount === 0) {
         updateLastMessage((m) => ({ ...m, content: "Sorry, I didn't get a response. Please try again." }));
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Sorry, I couldn't process that request. Please try again.";
-      setMessages((prev) => {
-        const next = [...prev];
-        next[next.length - 1] = { role: "ai", content: message };
-        return next;
-      });
+      updateLastMessage(() => ({ role: "ai", content: message }));
     } finally {
       setIsStreaming(false);
     }
@@ -279,6 +322,7 @@ export default function AIAssistantPanel() {
         data[field] = value;
       }
       target.data = data;
+      if (target.status === "duplicate") target.status = "pending";
       proposals[proposalIndex] = target;
       msg.proposals = proposals;
       next[messageIndex] = msg;
@@ -293,6 +337,8 @@ export default function AIAssistantPanel() {
     error?: string
   ) => {
     setMessages((prev) => {
+      // A reply that broke off while a card was saving has no cards any more.
+      if (!prev[messageIndex]?.proposals?.[proposalIndex]) return prev;
       const next = [...prev];
       const msg = { ...next[messageIndex] };
       const proposals = [...(msg.proposals ?? [])];
@@ -303,16 +349,15 @@ export default function AIAssistantPanel() {
     });
   };
 
-  const confirmAllProposals = async (messageIndex: number) => {
+  /** Saves these cards in one request. Each one then shows its own result. */
+  const confirmProposals = async (messageIndex: number, proposalIndexes: number[], focusSkipped = false) => {
     const proposals = messages[messageIndex]?.proposals ?? [];
-    const actionable = proposals
-      .map((p, i) => ({ p, i }))
-      .filter(({ p }) => p.status === "pending" || p.status === "error");
-    if (actionable.length === 0) return;
 
     // Flag any invalid amounts inline and leave them out of the batch — the rest still save.
     const toSave: { i: number; data: ProposedTransaction }[] = [];
-    for (const { p, i } of actionable) {
+    for (const i of proposalIndexes) {
+      const p = proposals[i];
+      if (!p || !canConfirm(p)) continue;
       if (!Number.isFinite(p.data.amount) || p.data.amount <= 0) {
         setProposalStatus(messageIndex, i, "error", "Enter a valid amount.");
       } else {
@@ -323,6 +368,7 @@ export default function AIAssistantPanel() {
 
     toSave.forEach(({ i }) => setProposalStatus(messageIndex, i, "saving"));
 
+    const failed = toSave.length === 1 ? "Failed to save transaction" : "Failed to save transactions";
     try {
       const res = await fetch("/api/transactions/manual", {
         method: "POST",
@@ -330,36 +376,18 @@ export default function AIAssistantPanel() {
         body: JSON.stringify({ transactions: toSave.map((t) => t.data) }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "Failed to save transactions");
-      toSave.forEach(({ i }) => setProposalStatus(messageIndex, i, "saved"));
+      if (!res.ok || !Array.isArray(data?.results)) throw new Error(data?.error || failed);
+      const wasAdded = (n: number) => data.results[n]?.status === "added";
+      toSave.forEach(({ i }, n) => setProposalStatus(messageIndex, i, wasAdded(n) ? "saved" : "duplicate"));
+      const cards = toSave.filter((_, n) => !wasAdded(n)).map(({ i }) => i);
+      if (cards.length > 0) setSkipped({ messageIndex, cards, focus: focusSkipped });
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to save transactions";
+      const message = err instanceof Error ? err.message : failed;
       toSave.forEach(({ i }) => setProposalStatus(messageIndex, i, "error", message));
-    }
-  };
-
-  const confirmProposal = async (messageIndex: number, proposalIndex: number) => {
-    const proposal = messages[messageIndex]?.proposals?.[proposalIndex];
-    if (!proposal || proposal.status === "saving" || proposal.status === "saved") return;
-
-    if (!Number.isFinite(proposal.data.amount) || proposal.data.amount <= 0) {
-      setProposalStatus(messageIndex, proposalIndex, "error", "Enter a valid amount.");
-      return;
-    }
-
-    setProposalStatus(messageIndex, proposalIndex, "saving");
-    try {
-      const res = await fetch("/api/transactions/manual", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transactions: [proposal.data] }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(data?.error || "Failed to save transaction");
-      setProposalStatus(messageIndex, proposalIndex, "saved");
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to save transaction";
-      setProposalStatus(messageIndex, proposalIndex, "error", message);
+    } finally {
+      // Whatever the answer was: a request that failed may still have saved rows.
+      void invalidateTransactions(queryClient, sessionData?.user?.id);
+      router.refresh(); // keep the analytics server component in sync
     }
   };
 
@@ -432,7 +460,7 @@ export default function AIAssistantPanel() {
         <div className="flex items-center gap-1">
           <button
             onClick={startNewConversation}
-            disabled={isStreaming}
+            disabled={isStreaming || isSaving}
             aria-label="New conversation"
             title="New conversation"
             className="flex items-center justify-center w-7 h-7 rounded-lg transition-all disabled:opacity-40"
@@ -461,7 +489,7 @@ export default function AIAssistantPanel() {
       </div>
 
       {/* Chat feed */}
-      <div className="flex-1 overflow-y-auto px-4 py-4" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+      <div ref={feedRef} className="flex-1 overflow-y-auto px-4 py-4" style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
         {messages.map((msg, i) => (
           <div
             key={i}
@@ -534,18 +562,19 @@ export default function AIAssistantPanel() {
                   {/* Proposed-transaction confirmation cards */}
                   {msg.proposals && msg.proposals.length > 0 && (
                     <div className="mt-2 flex flex-col gap-2">
-                      {msg.proposals.filter((p) => p.status === "pending" || p.status === "error").length > 1 && (
+                      {msg.proposals.filter(canConfirm).length > 1 && (
                         <button
-                          onClick={() => confirmAllProposals(i)}
+                          onClick={() => confirmProposals(i, msg.proposals!.map((_, pi) => pi))}
                           className="py-1.5 rounded-md transition-all"
                           style={{ fontSize: "12px", fontWeight: 500, color: "#36B76B", border: "1px solid #36B76B", backgroundColor: "rgba(54,183,107,0.08)" }}
                         >
-                          Confirm All ({msg.proposals.filter((p) => p.status === "pending" || p.status === "error").length})
+                          Confirm All ({msg.proposals.filter(canConfirm).length})
                         </button>
                       )}
                       {msg.proposals.map((proposal, pi) => (
                         <div
                           key={pi}
+                          id={cardId(i, pi)}
                           className="rounded-lg p-3"
                           style={{
                             border: "1px solid var(--border-base)",
@@ -553,9 +582,26 @@ export default function AIAssistantPanel() {
                             animation: `fadeInUp 0.4s ease-out ${0.1 + pi * 0.05}s both`,
                           }}
                         >
-                          <p style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.03em", marginBottom: "8px" }}>
-                            {proposal.status === "saved" ? "Added to your transactions" : "Proposed transaction — review & confirm"}
-                          </p>
+                          {/* One element whatever the status, so screen readers announce the change. */}
+                          <div role="status" style={{ marginBottom: "8px" }}>
+                            {proposal.status === "duplicate" ? (
+                              <div className="flex items-start gap-1.5" style={{ fontSize: "12px", lineHeight: 1.5, color: "var(--text-primary)" }}>
+                                <TriangleAlert size={14} color="#F4A13A" aria-hidden="true" className="shrink-0 mt-0.5" />
+                                <div>
+                                  <p style={{ fontWeight: 600 }}>Not added</p>
+                                  <p>
+                                    You already have a ₱
+                                    {proposal.data.amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{" "}
+                                    {proposal.data.type} transaction on this date.
+                                  </p>
+                                </div>
+                              </div>
+                            ) : (
+                              <p style={{ fontSize: "10px", fontWeight: 600, color: "var(--text-tertiary)", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                                {proposal.status === "saved" ? "Added to your transactions" : "Proposed transaction — review & confirm"}
+                              </p>
+                            )}
+                          </div>
 
                           <div className="flex flex-col gap-1.5">
                             <input
@@ -608,17 +654,21 @@ export default function AIAssistantPanel() {
 
                           {proposal.status !== "saved" && (
                             <div className="flex gap-1.5 mt-2.5">
-                              <button
-                                onClick={() => confirmProposal(i, pi)}
-                                disabled={proposal.status === "saving"}
-                                className="flex-1 py-1.5 rounded-md transition-all disabled:opacity-60"
-                                style={{ fontSize: "12px", fontWeight: 500, color: "#FFFFFF", backgroundColor: "#36B76B" }}
-                              >
-                                {proposal.status === "saving" ? "Saving…" : "Confirm"}
-                              </button>
+                              {proposal.status !== "duplicate" && (
+                                <button
+                                  // `detail` is 0 for a keyboard or screen reader. After a tap,
+                                  // focusing a field would open the phone's keyboard over the message.
+                                  onClick={(e) => confirmProposals(i, [pi], e.detail === 0)}
+                                  disabled={proposal.status === "saving"}
+                                  className="flex-1 py-1.5 rounded-md transition-all disabled:opacity-60"
+                                  style={{ fontSize: "12px", fontWeight: 500, color: "#FFFFFF", backgroundColor: "#36B76B" }}
+                                >
+                                  {proposal.status === "saving" ? "Saving…" : "Confirm"}
+                                </button>
+                              )}
                               <button
                                 onClick={() => dismissProposal(i, pi)}
-                                disabled={proposal.status === "saving"}
+                                disabled={msg.proposals?.some((p) => p.status === "saving")}
                                 className="px-3 py-1.5 rounded-md transition-all disabled:opacity-60"
                                 style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-tertiary)", border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
                               >
