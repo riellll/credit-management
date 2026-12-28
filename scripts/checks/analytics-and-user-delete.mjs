@@ -55,16 +55,17 @@ const barsOf = (rows, only = null) =>
     return [`${label(d)} credit card: ₱${shown ? d.card : 0}`, `${label(d)} wallet & cash: ₱${shown ? d.own : 0}`];
   });
 
+// Cash was only ever used in the oldest month, so it has no bar in the latest 12.
+const CASH = { date: `${DATA[0].month}-10`, title: "Market", amount: 500 };
+
 async function fill({ context }) {
   const url = `${BASE}/api/transactions`;
   const { transactions } = await (await context.request.get(url)).json();
   for (const s of transactions) await context.request.delete(url, { data: { type: "statement", statement_id: s.id } });
-  for (const [type, day, key] of [["credit_card", "01", "card"], ["wallet", "20", "own"]]) {
+  const rows = (day, key) => DATA.map((d) => ({ date: `${d.month}-${day}`, title: "Groceries", amount: d[key] }));
+  for (const [type, transactions] of [["credit_card", rows("01", "card")], ["wallet", rows("20", "own")], ["cash", [CASH]]]) {
     const response = await context.request.post(url, {
-      data: {
-        transaction_name: `Check ${type}`, statement_type: type,
-        transactions: DATA.map((d) => ({ date: `${d.month}-${day}`, title: "Groceries", amount: d[key] })),
-      },
+      data: { transaction_name: `Check ${type}`, statement_type: type, transactions },
     });
     if (!response.ok()) throw new Error(`could not add rows: ${response.status()}`);
   }
@@ -102,6 +103,18 @@ async function analytics(state, timezoneId) {
   const old = DATA[1];
   await select.selectOption({ label: label(old) });
   same(`${label(old)}, older than the latest 12, still has its bar`, await barTitles(page), barsOf(DATA.slice(0, 2), old));
+  const says = (text) => page.getByText(text, { exact: true }).isVisible();
+  check(`${timezoneId}: the subtitle then no longer says it is the latest 12`, await says("Spend by month, split by source"));
+
+  const none = "No spend data for the selected filters yet.";
+  await page.locator("main").getByRole("button", { name: "Cash", exact: true }).click();
+  check(`${timezoneId}: a month with no cash spending says there is none`, await says(none));
+  await select.selectOption("all");
+  same("cash last used before the latest 12 months still counts in the total", await totalSpend(page), `₱${CASH.amount}`);
+  check(`${timezoneId}: the chart then says to choose an older month, not that there is none`,
+    (await says("No spending from this source in the latest 12 months. Choose an older month to see it.")) && !(await says(none)));
+  await select.selectOption({ label: label(DATA[0]) });
+  same("choosing that month shows its bar", await barTitles(page), [`${label(DATA[0])} credit card: ₱0`, `${label(DATA[0])} wallet & cash: ₱${CASH.amount}`]);
   await page.context().close();
 }
 
@@ -185,6 +198,13 @@ async function deletion() {
   const countersOf = (user_id) => db.collection("chatusages").countDocuments({ user_id });
 
   try {
+    // A run stopped before its cleanup leaves its admin behind, and the address
+    // is unique. Only one of ours is removed: made-up address and `check-` name.
+    for (const { _id } of await db.collection("user").find({ email, name: /^check-/ }).toArray()) {
+      await db.collection("session").deleteMany({ userId: _id });
+      await db.collection("user").deleteOne({ _id });
+    }
+
     // Google sign-in cannot be automated, so the admin's session is written the
     // way seed-test-session.mjs does it.
     const now = new Date();
