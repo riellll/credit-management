@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
-import { spendOf, spendByType, type StatementType } from "@/lib/transactions";
+import { monthNumber, spendOf, spendByType, type StatementType } from "@/lib/transactions";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -16,6 +16,9 @@ type Tx = {
 // ─── Constants ────────────────────────────────────────────────────────────────
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Most months the Monthly Overview chart shows at once. */
+const CHART_MONTHS = 12;
 
 const CATEGORY_COLORS: Record<string, string> = {
   "Food & Dining": "#36B76B",
@@ -50,6 +53,13 @@ function fmt(n: number): string {
     : `₱${n.toFixed(0)}`;
 }
 
+const yearOf = (month: number) => Math.floor(month / 12);
+
+/** "Jan 2026" for a month number from `monthNumber()`. */
+function monthLabel(month: number): string {
+  return `${MONTHS[month % 12]} ${yearOf(month)}`;
+}
+
 function flattenTxs(statements: StatementGroup[]): Tx[] {
   return statements.flatMap((s) =>
     s.data.map((d) => ({ date: d.date, title: d.title, amount: d.amount, type: d.type ?? s.type }))
@@ -74,19 +84,16 @@ function buildDerivedData(allTxs: Tx[]) {
 
   // Monthly spend, split by where it was spent from. There is no income
   // series to compare against — Spendwise tracks outgoings only.
-  const card = new Array(12).fill(0);
-  const own = new Array(12).fill(0);
+  const byMonth = new Map<number, { card: number; own: number }>();
   for (const tx of allTxs) {
-    if (!tx.date || !tx.amount) continue;
-    const d = new Date(tx.date);
-    if (isNaN(d.getTime())) continue;
-    const m = d.getMonth();
-    if (tx.type === "credit_card") card[m] += spendOf(tx.amount);
-    else own[m] += spendOf(tx.amount);
+    const m = monthNumber(tx.date);
+    if (m === null) continue;
+    const spent = byMonth.get(m) ?? { card: 0, own: 0 };
+    spent[tx.type === "credit_card" ? "card" : "own"] += spendOf(tx.amount);
+    byMonth.set(m, spent);
   }
-  const hasMonthlyData = card.some((v) => v > 0) || own.some((v) => v > 0);
 
-  return { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData: { card, own }, hasMonthlyData };
+  return { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, byMonth };
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -242,35 +249,41 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
 
   const everyTx = useMemo(() => flattenTxs(statements), [statements]);
 
-  // Which months actually have transactions — drives the month selector options.
+  // Which months actually have transactions, newest first — drives the month
+  // selector options and which months the chart shows.
   const monthsWithData = useMemo(() => {
     const set = new Set<number>();
     for (const tx of everyTx) {
-      if (!tx.date) continue;
-      const d = new Date(tx.date);
-      if (!isNaN(d.getTime())) set.add(d.getMonth());
+      const m = monthNumber(tx.date);
+      if (m !== null) set.add(m);
     }
-    return [...set].sort((a, b) => a - b);
+    return [...set].sort((a, b) => b - a);
   }, [everyTx]);
 
   const filteredTxs = useMemo(() => {
     return everyTx.filter((tx) => {
       if (view !== "all" && tx.type !== view) return false;
-      if (month !== "all") {
-        if (!tx.date) return false;
-        const d = new Date(tx.date);
-        if (isNaN(d.getTime()) || d.getMonth() !== month) return false;
-      }
-      return true;
+      return month === "all" || monthNumber(tx.date) === month;
     });
   }, [everyTx, view, month]);
 
-  const { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, monthlyData, hasMonthlyData } = useMemo(
+  const { allTxs, totalSpend, cardTotal, ownTotal, categoryMap, byMonth } = useMemo(
     () => buildDerivedData(filteredTxs),
     [filteredTxs]
   );
 
-  const maxMonthly = Math.max(...monthlyData.card, ...monthlyData.own, 1);
+  // Taken from every transaction, not the filtered ones, so the bars keep their
+  // place when a month is chosen. A month older than the latest 12 would have no
+  // bar to show, so the chart then ends at that month instead.
+  const chosen = month === "all" ? 0 : monthsWithData.indexOf(month);
+  const newest = chosen >= CHART_MONTHS ? chosen : 0;
+  const bars = monthsWithData
+    .slice(newest, newest + CHART_MONTHS)
+    .reverse()
+    .map((m) => ({ month: m, card: 0, own: 0, ...byMonth.get(m) }));
+
+  const maxMonthly = Math.max(...bars.flatMap((b) => [b.card, b.own]), 1);
+  const hasMonthlyData = bars.some((b) => b.card > 0 || b.own > 0);
   const chartH = 140;
   const topCategory = categoryMap[0];
   const cardShare = totalSpend > 0 ? (cardTotal / totalSpend) * 100 : 0;
@@ -335,6 +348,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
 
         {/* Month selector */}
         <select
+          aria-label="Month"
           value={month === "all" ? "all" : String(month)}
           onChange={(e) => setMonth(e.target.value === "all" ? "all" : Number(e.target.value))}
           style={{
@@ -358,7 +372,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         >
           <option value="all">All months</option>
           {monthsWithData.map((m) => (
-            <option key={m} value={m}>{MONTHS[m]}</option>
+            <option key={m} value={m}>{monthLabel(m)}</option>
           ))}
         </select>
       </div>
@@ -418,7 +432,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
         <div className="flex items-center justify-between mb-5 max-lg:flex-wrap max-lg:gap-3">
           <div>
             <p style={{ fontSize: "14px", fontWeight: 600, color: "var(--text-primary)" }}>Monthly Overview</p>
-            <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>Spend by month, split by source</p>
+            <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "2px" }}>
+              {monthsWithData.length > CHART_MONTHS ? `Latest ${CHART_MONTHS} months, split by source` : "Spend by month, split by source"}
+            </p>
           </div>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-1.5">
@@ -437,7 +453,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             No spend data for the selected filters yet.
           </p>
         ) : (
-        <div className="flex gap-3">
+        <div className="flex gap-3 max-sm:gap-2">
           {/* Y-axis */}
           <div className="flex flex-col justify-between pb-6" style={{ height: `${chartH + 24}px` }}>
             {[maxMonthly, maxMonthly * 0.75, maxMonthly * 0.5, maxMonthly * 0.25, 0].map((v, i) => (
@@ -449,9 +465,9 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           {/* Bars */}
           <div className="flex-1 flex flex-col">
             <div className="flex items-end justify-between" style={{ height: `${chartH}px`, gap: "4px" }}>
-              {MONTHS.map((month, i) => {
-                const cardH = Math.max(3, (monthlyData.card[i] / maxMonthly) * chartH);
-                const ownH = Math.max(3, (monthlyData.own[i] / maxMonthly) * chartH);
+              {bars.map(({ month, card, own }, i) => {
+                const cardH = Math.max(3, (card / maxMonthly) * chartH);
+                const ownH = Math.max(3, (own / maxMonthly) * chartH);
                 return (
                   <div key={month} className="flex-1 min-w-0 flex items-end justify-center gap-[2px]">
                     <div
@@ -462,7 +478,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.2 + i * 0.05}s both`,
                       }}
-                      title={`${month} credit card: ${fmt(monthlyData.card[i])}`}
+                      title={`${monthLabel(month)} credit card: ${fmt(card)}`}
                     />
                     <div
                       className="w-full max-w-[10px]"
@@ -472,16 +488,25 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.25 + i * 0.05}s both`,
                       }}
-                      title={`${month} wallet & cash: ${fmt(monthlyData.own[i])}`}
+                      title={`${monthLabel(month)} wallet & cash: ${fmt(own)}`}
                     />
                   </div>
                 );
               })}
             </div>
             <div className="flex justify-between pt-2">
-              {MONTHS.map((m) => (
-                <div key={m} className="flex-1 flex justify-center">
-                  <span style={{ fontSize: "10px", color: "var(--text-tertiary)" }}>{m}</span>
+              {bars.map(({ month }, i) => (
+                <div
+                  key={month}
+                  className="flex-1 min-w-0 flex flex-col items-center"
+                  style={{ fontSize: "10px", color: "var(--text-tertiary)" }}
+                >
+                  <span>{MONTHS[month % 12]}</span>
+                  {/* The year, under the first month and wherever it changes.
+                      Smaller on a phone, where two in a row would overlap. */}
+                  {(i === 0 || yearOf(month) !== yearOf(bars[i - 1].month)) && (
+                    <span className="max-sm:text-[9px] max-sm:tracking-tighter">{yearOf(month)}</span>
+                  )}
                 </div>
               ))}
             </div>
