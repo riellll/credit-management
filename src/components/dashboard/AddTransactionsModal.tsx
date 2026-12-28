@@ -85,10 +85,12 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
 
   function addRow() {
     setRows((prev) => [...prev, emptyRow()]);
+    setState("idle");
   }
 
   function removeRow(index: number) {
     setRows((prev) => (prev.length === 1 ? prev : prev.filter((_, i) => i !== index)));
+    setState("idle");
   }
 
   const validRows = rows.filter(
@@ -114,10 +116,12 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
         body: JSON.stringify({ transactions: payload }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Save failed");
-      const results: { status: string }[] = json.results;
-      const added = results.filter((r) => r.status === "added").length;
-      setResult({ added, skipped: results.length - added });
+      if (!res.ok || !Array.isArray(json.results)) throw new Error(json.error ?? "Save failed");
+      // Added rows leave the form, so saving again cannot send them twice.
+      // Skipped ones stay, to show which they are and to be corrected.
+      const skipped = rows.filter((_, i) => json.results[i]?.status !== "added");
+      setRows(skipped.length > 0 ? skipped : [emptyRow()]);
+      setResult({ added: rows.length - skipped.length, skipped: skipped.length });
       setState("done");
       await invalidateTransactions(queryClient, sessionData.user.id);
       router.refresh(); // keep the analytics server component in sync
@@ -191,8 +195,8 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
             <span style={{ width: "28px" }} />
           </div>
 
-          {/* Rows */}
-          <div className="flex flex-col gap-2">
+          {/* Rows. Locked while saving, as the result says what happens to each. */}
+          <fieldset disabled={state === "saving"} className="flex flex-col gap-2 min-w-0">
             {rows.map((row, i) => (
               <div key={i} className="flex items-center gap-2">
                 <input
@@ -249,11 +253,12 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                 </button>
               </div>
             ))}
-          </div>
+          </fieldset>
 
           {/* Add row */}
           <button
             onClick={addRow}
+            disabled={state === "saving"}
             className="flex items-center gap-2 mt-3"
             style={{
               fontSize: "13px",
