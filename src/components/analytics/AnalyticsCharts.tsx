@@ -109,27 +109,30 @@ function RingChart({ card, own }: { card: number; own: number }) {
   const ownDash = (ownPct / 100) * circ;
   const cardDash = (cardPct / 100) * circ;
   const gap = 3;
+  // Never negative, which would draw a full ring for a very small share.
+  const dash = (length: number) => `${Math.max(length - gap, 0)} ${circ - Math.max(length - gap, 0)}`;
   const grand = card + own;
 
   return (
     <svg width="140" height="140" viewBox="0 0 140 140">
       <circle cx="70" cy="70" r={r} fill="none" stroke="var(--border-base)" strokeWidth="14" />
-      <circle
+      {/* Not drawn for a share of 0, where the round ends would leave a dot. */}
+      {card > 0 && <circle
         cx="70" cy="70" r={r}
         fill="none" stroke="#36B76B" strokeWidth="14"
-        strokeDasharray={`${cardDash - gap} ${circ - (cardDash - gap)}`}
+        strokeDasharray={dash(cardDash)}
         strokeDashoffset={circ / 4}
         strokeLinecap="round"
         style={{ animation: "drawRing 1s ease-out 0.3s both", transformOrigin: "center" }}
-      />
-      <circle
+      />}
+      {own > 0 && <circle
         cx="70" cy="70" r={r}
         fill="none" stroke="#F4A13A" strokeWidth="14"
-        strokeDasharray={`${ownDash - gap} ${circ - (ownDash - gap)}`}
+        strokeDasharray={dash(ownDash)}
         strokeDashoffset={circ / 4 - cardDash}
         strokeLinecap="round"
         style={{ animation: "drawRing 1s ease-out 0.5s both", transformOrigin: "center" }}
-      />
+      />}
       <text x="70" y="65" textAnchor="middle" style={{ fontSize: "11px", fill: "var(--text-tertiary)", fontWeight: 500 }}>Total spend</text>
       <text x="70" y="82" textAnchor="middle" style={{ fontSize: "15px", fill: "var(--text-primary)", fontWeight: 700 }}>
         ₱{grand >= 1000 ? `${(grand / 1000).toFixed(1)}K` : grand.toFixed(0)}

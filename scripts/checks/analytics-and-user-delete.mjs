@@ -137,6 +137,9 @@ async function lastUsed(state, timezoneId, [stoppedName, unusedName]) {
   await choose(stoppedName);
   same(`${stoppedName}, used in three older months, names the newest`, await message(),
     `No ${stoppedName.toLowerCase()} spending in the latest 12 months. Last used in Sep 2024.`);
+  // The ring must not show the colour of a source that has no spending.
+  const ring = await page.locator("main svg circle[stroke^='#']").evaluateAll((els) => els.map((el) => el.getAttribute("stroke")));
+  same(`${stoppedName} alone fills the ring with its own colour`, String(ring), stoppedName === "Credit card" ? "#36B76B" : "#F4A13A");
   await choose(unusedName);
   same(`${unusedName}, never used, names no month`, await message(), "No spend data for the selected filters yet.");
   await page.context().close();
