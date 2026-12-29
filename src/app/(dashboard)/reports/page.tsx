@@ -190,7 +190,7 @@ export default function ReportsPage() {
                     <div
                       role="button"
                       tabIndex={0}
-                      className="w-full flex items-center justify-between px-5 py-4 text-left cursor-pointer max-sm:flex-wrap max-sm:gap-3"
+                      className="w-full flex items-center justify-between gap-6 px-5 py-4 text-left cursor-pointer max-sm:flex-wrap max-sm:gap-3"
                       onClick={() => setExpanded(isOpen ? null : stmt.id)}
                       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") setExpanded(isOpen ? null : stmt.id); }}
                     >
@@ -206,7 +206,7 @@ export default function ReportsPage() {
                           </svg>
                         </div>
                         <div>
-                          <p className="max-lg:wrap-anywhere" style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>{stmt.transaction_name}</p>
+                          <p className="wrap-anywhere" style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>{stmt.transaction_name}</p>
                           <p style={{ fontSize: "11px", color: "var(--text-tertiary)", marginTop: "1px" }}>Uploaded {uploadedDate} · {plural(stmt.data.length, "transaction")}</p>
                         </div>
                       </div>
@@ -362,7 +362,7 @@ export default function ReportsPage() {
             <div className="flex flex-col gap-1">
               <p style={{ fontSize: "15px", fontWeight: 700, color: "var(--text-primary)" }}>Delete statement?</p>
               <p style={{ fontSize: "13px", color: "var(--text-secondary)", lineHeight: 1.5 }}>
-                <span style={{ fontWeight: 600, color: "var(--text-medium)" }}>{deleteTarget.transaction_name}</span> and all{" "}
+                <span className="wrap-anywhere" style={{ fontWeight: 600, color: "var(--text-medium)" }}>{deleteTarget.transaction_name}</span> and all{" "}
                 {deleteTarget.data.length} transaction{deleteTarget.data.length !== 1 ? "s" : ""} will be permanently removed.
               </p>
             </div>

@@ -91,7 +91,6 @@ const cellStyle = (invalid: boolean): React.CSSProperties => ({
   fontSize: "12.5px",
   border: `1px solid ${invalid ? "#EF4444" : "var(--border-base)"}`,
   borderRadius: "6px",
-  outline: "none",
   color: "var(--text-primary)",
   backgroundColor: "var(--surface)",
 });
@@ -102,7 +101,6 @@ const fieldStyle: React.CSSProperties = {
   fontSize: "13px",
   border: "1px solid var(--border-base)",
   borderRadius: "8px",
-  outline: "none",
   color: "var(--text-primary)",
   backgroundColor: "var(--surface)",
 };
@@ -269,7 +267,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             })),
             transaction_name:
               groups.size > 1
-                ? nameWithSource(statementName || "Import", source)
+                ? nameWithSource(statementName.trim() || "Import", source)
                 : statementName || undefined,
             statement_type: source,
           }),
@@ -395,7 +393,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
               </svg>
             )}
             {file ? (
-              <p style={{ fontSize: "14px", fontWeight: 500, color: kind ? "#36B76B" : "var(--text-medium)" }}>
+              <p className="wrap-anywhere" style={{ fontSize: "14px", fontWeight: 500, color: kind ? "#36B76B" : "var(--text-medium)" }}>
                 {file.name}
                 {inReview && (
                   <span style={{ fontSize: "12px", fontWeight: 400, color: "var(--text-tertiary)" }}> · choose another file</span>
@@ -755,12 +753,13 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
 
         {/* Footer */}
         <div
-          className="flex items-center gap-3 px-6 py-4 shrink-0"
+          className="flex flex-wrap items-center justify-end gap-3 px-6 py-4 shrink-0"
           style={{ borderTop: "1px solid var(--border-base)" }}
         >
           {/* Status lives in the footer so it is never scrolled out of view
-              below a long review table. */}
-          <div className="flex-1 min-w-0" role="status">
+              below a long review table. On a phone, a message that does not
+              fit beside the buttons goes above them. */}
+          <div className="flex-auto min-w-0" role="status">
             {errorMsg && <p style={{ fontSize: "13px", color: "#EF4444" }}>{errorMsg}</p>}
             {state === "saved" && (
               <p className="flex items-center gap-2" style={{ fontSize: "13px", fontWeight: 500, color: "#36B76B" }}>
