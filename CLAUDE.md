@@ -201,7 +201,7 @@ Files come from two places, so columns are detected rather than fixed: our templ
 
 Descriptions that a spreadsheet would run as a formula (`=`, `+`, `-`, `@`) are exported with a leading `'` and stripped again on import.
 
-**Every cell of the review table is editable, so `POST /api/transactions` treats rows as user input.** It rejects the whole request if any row lacks a valid `YYYY-MM-DD` date, a description, or an amount above zero, using `rowProblems()` from [src/lib/import-rows.ts](src/lib/import-rows.ts) — the same function the table uses to block Save. Previously the route trusted parser output and stored a missing date as *today* and a missing amount as ₱0.
+**Every cell of the review table is editable, so `POST /api/transactions` treats rows as user input.** It rejects the whole request if any row lacks a valid `YYYY-MM-DD` date, a description, or an amount above zero, using `rowProblems()` from [src/lib/import-rows.ts](src/lib/import-rows.ts) — the same function the table uses to block Save. Previously the route trusted parser output and stored a missing date as *today* and a missing amount as ₱0. It also refuses a statement name that is not text or is over 200 characters, and `buildSystemPrompt()` lists only the 50 newest statements, with names cut to 80, so keep both limits when changing either; `scripts/checks/statement-names.mjs` covers them.
 
 ### Dashboard UI & Routing
 
