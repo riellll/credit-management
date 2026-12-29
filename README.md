@@ -55,6 +55,28 @@ No test runner is configured. The safety net is `scripts/verify-upload-flow.mjs`
 
 Visiting `/demo` creates a throwaway sandbox seeded with sample data, with Pro features enabled for a few hours, then deletes itself. Set `DEMO_MODE_ENABLED=true` to switch it on.
 
+## How I build this
+
+I build Spendwise with AI agents, and I decide what gets built and what ships. Most changes now go through a private Claude Code plugin that I call my software factory. It takes one job at a time from an idea to a pull request, and stops whenever the decision is mine.
+
+Issue and plan → **I approve** → build → checks → reviews → **I try it** → pull request → **I merge**
+
+| Who | Does what |
+|---|---|
+| **Me** | Choose the work and its order, approve or change each plan, try the result myself, send it back when it is wrong, merge |
+| **AI agents** | Draft the plan, write the code and its tests, review the change |
+| **Scripts** | Run lint, types and the build, repeat the browser checks kept from earlier jobs, and test the live site after a merge |
+
+**Riskier changes get more review.** A small text fix is reviewed by the session that wrote it. Larger changes go to separate reviewers for the code and, if the change is visible, for how it looks and works. Login, payments and anything that deletes data also get a security review.
+
+Some pull requests that show it working:
+
+- [#66](https://github.com/riellll/credit-management/pull/66): the reviewers stopped it. A lost database connection was reported to the user as "you already have this transaction".
+- [#65](https://github.com/riellll/credit-management/pull/65): I stopped it. The page said "please don't pay again" while the pay button still worked.
+- [#63](https://github.com/riellll/credit-management/pull/63): deleting a user now also removes their transactions and AI usage, in an order that is safe to retry.
+
+**To follow along,** see the [Roadmap](https://github.com/riellll/credit-management/issues/67). From here on, each job on it gets its own issue, which its pull request closes. Pull requests say what was tested and what was not. Weaknesses that somebody could misuse stay off the roadmap until they are fixed.
+
 ## Stack
 
 Next.js 15 (App Router) · React 19 · TypeScript · MongoDB + Mongoose · Better Auth · Tailwind CSS v4 · shadcn/ui · Anthropic API · PayMongo
