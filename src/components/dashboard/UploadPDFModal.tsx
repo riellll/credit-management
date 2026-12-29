@@ -19,7 +19,7 @@ import {
   type CsvSettings,
   type DraftRow,
 } from "@/lib/csv-import";
-import { MAX_IMPORT_ROWS, rowProblems, type RowProblem } from "@/lib/import-rows";
+import { cutText, MAX_IMPORT_ROWS, MAX_STATEMENT_NAME_LENGTH, rowProblems, type RowProblem } from "@/lib/import-rows";
 import { localToday } from "@/lib/utils";
 
 type ParsedTx = {
@@ -44,6 +44,12 @@ const SKIP_REASON: Record<SkippedRow["reason"], string> = {
 
 type UploadState = "idle" | "uploading" | "parsed" | "saving" | "saved" | "error";
 type FileKind = "pdf" | "csv";
+
+/** The name of one part of a file split by source, cut so that the source always fits. */
+function nameWithSource(name: string, source: StatementType): string {
+  const ending = ` — ${statementTypeLabel(source)}`;
+  return cutText(name, MAX_STATEMENT_NAME_LENGTH - ending.length) + ending;
+}
 
 /** A review-table row. `id` keeps React keys stable when rows are deleted. */
 type ReviewRow = DraftRow & { id: number };
@@ -159,7 +165,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
     }
     if (f) {
       setStatementName(
-        k === "csv" ? f.name.replace(/\.csv$/i, "") : `Statement_${localToday()}`
+        k === "csv" ? cutText(f.name.replace(/\.csv$/i, ""), MAX_STATEMENT_NAME_LENGTH) : `Statement_${localToday()}`
       );
     }
   }
@@ -263,7 +269,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             })),
             transaction_name:
               groups.size > 1
-                ? `${statementName || "Import"} — ${statementTypeLabel(source)}`
+                ? nameWithSource(statementName || "Import", source)
                 : statementName || undefined,
             statement_type: source,
           }),
@@ -428,6 +434,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                 id="statement-name"
                 value={statementName}
                 onChange={(e) => setStatementName(e.target.value)}
+                maxLength={MAX_STATEMENT_NAME_LENGTH}
                 disabled={locked}
                 style={fieldStyle}
               />

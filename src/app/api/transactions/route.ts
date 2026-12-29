@@ -4,7 +4,7 @@ import { headers } from 'next/headers';
 import { requireSession } from '@/lib/authz';
 import { createTransactions, getTransactionsByUser, deleteStatement, deleteTransaction } from '@/services/transaction.service';
 import { isStatementType, STATEMENT_TYPES } from '@/lib/transactions';
-import { MAX_IMPORT_ROWS, rowProblems } from '@/lib/import-rows';
+import { MAX_IMPORT_ROWS, MAX_STATEMENT_NAME_LENGTH, rowProblems } from '@/lib/import-rows';
 
 export async function POST(request: NextRequest) {
   try {
@@ -51,8 +51,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Refused rather than cut, so nobody's name is changed without them knowing.
+    const sentName = transaction_name ?? '';
+    if (typeof sentName !== 'string') {
+      return NextResponse.json({ error: 'The statement name must be text' }, { status: 400 });
+    }
+    if (sentName.length > MAX_STATEMENT_NAME_LENGTH) {
+      return NextResponse.json(
+        { error: `The statement name can be at most ${MAX_STATEMENT_NAME_LENGTH} characters` },
+        { status: 400 }
+      );
+    }
+
     const statementName =
-      transaction_name || `Statement_${new Date().toISOString().split('T')[0]}`;
+      sentName.trim() || `Statement_${new Date().toISOString().split('T')[0]}`;
 
     const result = await createTransactions(
       transactions,
