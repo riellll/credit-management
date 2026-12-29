@@ -1,6 +1,7 @@
-import { getTransactionsByUser } from '@/services/transaction.service';
-import { isValidTxDate } from '@/lib/import-rows';
+import type { getTransactionsByUser } from '@/services/transaction.service';
+import { cutText, isValidTxDate } from '@/lib/import-rows';
 import { spendOf, spendByType, statementTypeLabel } from '@/lib/transactions';
+import { plural } from '@/lib/utils';
 
 /**
  * The model doesn't save anything itself — it proposes a transaction via this
@@ -65,6 +66,16 @@ export function promptToday(sent: unknown, now = new Date()): string {
   return Math.abs(Date.parse(sent) - Date.parse(utc)) <= DAY_MS ? sent : utc;
 }
 
+// Every message pays for the whole prompt, so the statement list has a fixed
+// limit. Names saved before they had one are cut here.
+const MAX_LISTED_STATEMENTS = 50;
+const MAX_LISTED_NAME_LENGTH = 80;
+
+/** A statement's name on one line: line breaks and other control characters become a space. */
+const listedName = (name: string) =>
+  cutText(name.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' '), MAX_LISTED_NAME_LENGTH);
+
+/** `transactions` holds the newest statement first, as getTransactionsByUser() returns them. */
 export function buildSystemPrompt(
   transactions: Awaited<ReturnType<typeof getTransactionsByUser>>,
   today: string
@@ -80,9 +91,12 @@ export function buildSystemPrompt(
     .map((t) => `${t.date ?? 'unknown'} | ${t.title} | ₱${spendOf(t.amount).toFixed(2)} | ${statementTypeLabel(t.type)}`)
     .join('\n');
 
-  const statementList = transactions
-    .map((s) => `- ${s.transaction_name} (${s.type}, ${s.data.length} transactions)`)
-    .join('\n');
+  const statementLines = transactions
+    .slice(0, MAX_LISTED_STATEMENTS)
+    .map((s) => `- ${listedName(s.transaction_name)} (${s.type}, ${s.data.length} transactions)`);
+  const unlisted = transactions.length - statementLines.length;
+  if (unlisted > 0) statementLines.push(`(${plural(unlisted, 'older statement')} not listed)`);
+  const statementList = statementLines.join('\n');
 
   return `You are Spendwise AI, a friendly and knowledgeable financial assistant. You help the user understand their bank statement data, provide general personal finance advice, and can add new expense transactions for them when they describe a purchase or share a photo of a receipt.
 

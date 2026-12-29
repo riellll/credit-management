@@ -19,7 +19,7 @@ import {
   type CsvSettings,
   type DraftRow,
 } from "@/lib/csv-import";
-import { MAX_IMPORT_ROWS, rowProblems, type RowProblem } from "@/lib/import-rows";
+import { cutText, MAX_IMPORT_ROWS, MAX_STATEMENT_NAME_LENGTH, rowProblems, type RowProblem } from "@/lib/import-rows";
 import { localToday } from "@/lib/utils";
 
 type ParsedTx = {
@@ -44,6 +44,12 @@ const SKIP_REASON: Record<SkippedRow["reason"], string> = {
 
 type UploadState = "idle" | "uploading" | "parsed" | "saving" | "saved" | "error";
 type FileKind = "pdf" | "csv";
+
+/** The name of one part of a file split by source, cut so that the source always fits. */
+function nameWithSource(name: string, source: StatementType): string {
+  const ending = ` — ${statementTypeLabel(source)}`;
+  return cutText(name, MAX_STATEMENT_NAME_LENGTH - ending.length) + ending;
+}
 
 /** A review-table row. `id` keeps React keys stable when rows are deleted. */
 type ReviewRow = DraftRow & { id: number };
@@ -85,7 +91,6 @@ const cellStyle = (invalid: boolean): React.CSSProperties => ({
   fontSize: "12.5px",
   border: `1px solid ${invalid ? "#EF4444" : "var(--border-base)"}`,
   borderRadius: "6px",
-  outline: "none",
   color: "var(--text-primary)",
   backgroundColor: "var(--surface)",
 });
@@ -96,7 +101,6 @@ const fieldStyle: React.CSSProperties = {
   fontSize: "13px",
   border: "1px solid var(--border-base)",
   borderRadius: "8px",
-  outline: "none",
   color: "var(--text-primary)",
   backgroundColor: "var(--surface)",
 };
@@ -159,7 +163,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
     }
     if (f) {
       setStatementName(
-        k === "csv" ? f.name.replace(/\.csv$/i, "") : `Statement_${localToday()}`
+        k === "csv" ? cutText(f.name.replace(/\.csv$/i, ""), MAX_STATEMENT_NAME_LENGTH) : `Statement_${localToday()}`
       );
     }
   }
@@ -263,7 +267,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             })),
             transaction_name:
               groups.size > 1
-                ? `${statementName || "Import"} — ${statementTypeLabel(source)}`
+                ? nameWithSource(statementName.trim() || "Import", source)
                 : statementName || undefined,
             statement_type: source,
           }),
@@ -389,7 +393,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
               </svg>
             )}
             {file ? (
-              <p style={{ fontSize: "14px", fontWeight: 500, color: kind ? "#36B76B" : "var(--text-medium)" }}>
+              <p className="wrap-anywhere" style={{ fontSize: "14px", fontWeight: 500, color: kind ? "#36B76B" : "var(--text-medium)" }}>
                 {file.name}
                 {inReview && (
                   <span style={{ fontSize: "12px", fontWeight: 400, color: "var(--text-tertiary)" }}> · choose another file</span>
@@ -428,6 +432,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                 id="statement-name"
                 value={statementName}
                 onChange={(e) => setStatementName(e.target.value)}
+                maxLength={MAX_STATEMENT_NAME_LENGTH}
                 disabled={locked}
                 style={fieldStyle}
               />
@@ -748,12 +753,13 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
 
         {/* Footer */}
         <div
-          className="flex items-center gap-3 px-6 py-4 shrink-0"
+          className="flex flex-wrap items-center justify-end gap-3 px-6 py-4 shrink-0"
           style={{ borderTop: "1px solid var(--border-base)" }}
         >
           {/* Status lives in the footer so it is never scrolled out of view
-              below a long review table. */}
-          <div className="flex-1 min-w-0" role="status">
+              below a long review table. On a phone, a message that does not
+              fit beside the buttons goes above them. */}
+          <div className="flex-auto min-w-0" role="status">
             {errorMsg && <p style={{ fontSize: "13px", color: "#EF4444" }}>{errorMsg}</p>}
             {state === "saved" && (
               <p className="flex items-center gap-2" style={{ fontSize: "13px", fontWeight: 500, color: "#36B76B" }}>

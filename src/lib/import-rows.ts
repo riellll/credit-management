@@ -14,6 +14,12 @@ export type ImportRow = { date: string; title: string; amount: number };
 /** Large enough for a year of statements; small enough to edit in a modal. */
 export const MAX_IMPORT_ROWS = 2000;
 export const MAX_TITLE_LENGTH = 200;
+export const MAX_STATEMENT_NAME_LENGTH = 200;
+
+/** The start of `text`, at most `max` characters, never ending in half an emoji. */
+export function cutText(text: string, max: number): string {
+  return text.length <= max ? text : text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+}
 
 /** A `YYYY-MM-DD` string naming a real calendar day in a plausible range. */
 export function isValidTxDate(value: unknown): value is string {
