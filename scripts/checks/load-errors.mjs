@@ -419,6 +419,12 @@ async function touchHints(state, focusOnTap) {
 
   // The last hint opens under the chat button, and has to be scrolled clear.
   const last = page.getByRole("button", { name: "What is this?" }).last();
+  // Just above the button, wherever the filters above have pushed it.
+  await last.evaluate((el) => {
+    const chat = document.querySelector('[aria-label="Open AI assistant"]').getBoundingClientRect();
+    document.querySelector("main").scrollTop += el.getBoundingClientRect().bottom - (chat.top - 30);
+  });
+  const start = await page.locator("main").evaluate((el) => el.scrollTop);
   await last.tap();
   const covered = () =>
     page.evaluate(() => {
@@ -429,7 +435,7 @@ async function touchHints(state, focusOnTap) {
   const before = await covered();
   await swipeUp(page, 200);
   const stillOpen = (await hints()) === 1;
-  const scrolled = await page.locator("main").evaluate((el) => el.scrollTop);
+  const scrolled = (await page.locator("main").evaluate((el) => el.scrollTop)) - start;
   check(`${name}: scrolling keeps the hint open and moves it clear of the chat button`, before && stillOpen && scrolled > 50 && !(await covered()), `covered before ${before}, open ${stillOpen}, scrolled ${scrolled}px`);
   if (!stillOpen) await last.tap();
   await last.tap();
