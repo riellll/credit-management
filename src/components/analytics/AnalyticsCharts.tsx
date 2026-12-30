@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { StatementGroup } from "@/services/transaction.service";
-import { monthNumber, spendOf, spendByType, statementTypeLabel, type StatementType } from "@/lib/transactions";
+import { monthNumber, ownFunds, spendOf, spendByType, statementTypeLabel, type StatementType } from "@/lib/transactions";
 import { plural } from "@/lib/utils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -71,7 +71,7 @@ function buildDerivedData(allTxs: Tx[]) {
   const totalSpend = allTxs.reduce((s, t) => s + spendOf(t.amount), 0);
   const bySource = spendByType(allTxs);
   const cardTotal = bySource.credit_card;
-  const ownTotal = bySource.wallet + bySource.cash;
+  const ownTotal = ownFunds(bySource);
 
   // Category breakdown (every row is spending)
   const catMap: Record<string, number> = {};
@@ -322,12 +322,13 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
       >
         {/* Payment method segmented toggle */}
         <div
-          className="flex items-center p-1 rounded-lg"
+          className="flex flex-wrap items-center p-1 rounded-lg"
           style={{ backgroundColor: "var(--surface-hover)", border: "1px solid var(--border-base)" }}
         >
           {([
             { key: "all", label: "All spend" },
             { key: "credit_card", label: "Credit card" },
+            { key: "bank", label: "Bank account" },
             { key: "wallet", label: "Wallet" },
             { key: "cash", label: "Cash" },
           ] as const).map((opt) => {
@@ -396,7 +397,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           style={{ position: "relative", backgroundColor: "var(--surface)", border: "1px solid var(--border-base)", boxShadow: "0px 1px 2px rgba(0,0,0,0.05)" }}
         >
           <span style={{ position: "absolute", top: "12px", right: "12px" }}>
-            <InfoDot text="Everything you spent for the selected filters, split by where it came from: borrowed on a credit card, or paid out of a wallet or cash." />
+            <InfoDot text="Everything you spent for the selected filters, split by where it came from: borrowed on a credit card, or paid out of a bank account, a wallet or cash." />
           </span>
           <RingChart card={cardTotal} own={ownTotal} />
           <div className="flex items-center gap-4 mt-3">
@@ -406,7 +407,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             </div>
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Wallet &amp; Cash</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Bank, Wallet &amp; Cash</span>
             </div>
           </div>
         </div>
@@ -416,7 +417,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
           {[
             { label: "Total Spend", value: fmt(totalSpend), sub: plural(allTxs.filter(t => spendOf(t.amount) > 0).length, "transaction"), color: "#F4A13A", info: "Everything you spent across the selected source and month." },
             { label: "On Credit Card", value: fmt(cardTotal), sub: "borrowed", color: "#36B76B", info: "Spending charged to a credit card — money you owe rather than money you had." },
-            { label: "Card Share", value: `${cardShare.toFixed(1)}%`, sub: "of total spend", color: cardShare >= 50 ? "#F4A13A" : "#36B76B", info: "Proportion of your spending that went on a credit card rather than a wallet or cash." },
+            { label: "Card Share", value: `${cardShare.toFixed(1)}%`, sub: "of total spend", color: cardShare >= 50 ? "#F4A13A" : "#36B76B", info: "Proportion of your spending that went on a credit card rather than a bank account, a wallet or cash." },
             { label: "Top Category", value: topCategory ? topCategory[0] : "—", sub: topCategory ? fmt(topCategory[1]) + " spent" : "No data yet", color: "#8B5CF6", info: "The category you spent the most on, with the amount that went to it." },
           ].map((s, i) => (
             <div
@@ -456,7 +457,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
             </div>
             <div className="flex items-center gap-1.5">
               <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Wallet &amp; Cash</span>
+              <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Bank, Wallet &amp; Cash</span>
             </div>
           </div>
         </div>
@@ -505,7 +506,7 @@ export default function AnalyticsCharts({ statements }: { statements: StatementG
                         transformOrigin: "bottom",
                         animation: `growUp 0.6s ease-out ${0.25 + i * 0.05}s both`,
                       }}
-                      title={`${monthLabel(month)} wallet & cash: ${fmt(own)}`}
+                      title={`${monthLabel(month)} bank, wallet & cash: ${fmt(own)}`}
                     />
                   </div>
                 );

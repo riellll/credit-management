@@ -61,6 +61,14 @@ Date and Time,Description,Reference No.,Debit,Credit,Balance
 2026-03-03,No amount,abc
 `
   ),
+  bankSource: fixture(
+    "bank-source.csv",
+    `Date,Description,Amount,Spent From
+2026-04-01,Rent,9000,Bank
+2026-04-02,Market,350.25,Bank account
+2026-04-03,Taho,25,GCash
+`
+  ),
   notes: fixture("notes.txt", "not a statement"),
 };
 
@@ -204,6 +212,16 @@ try {
     saved?.data.some((t) => String(t.date).startsWith("2026-02-28")) ?? false
   );
 
+  // ── 5b. "Bank" is its own source ─────────────────────────────────────────
+  await readCsv(F.bankSource);
+  const sources = await modal.locator('select[id^="tx-source-"]').evaluateAll((els) => els.map((el) => el.selectedOptions[0].text));
+  check("Bank and Bank account are read as Bank account", sources.join() === "Bank account,Bank account,Wallet", sources.join());
+  // The exports below come from this refresh.
+  const refreshed = page.waitForResponse((r) => r.url().endsWith("/api/transactions") && r.request().method() === "GET");
+  const bankSave = await save();
+  await refreshed;
+  check("bank rows save", /^3 saved/.test(bankSave), bankSave);
+
   // ── 6. Re-importing the template is caught as duplicates ──────────────────
   await readCsv(templatePath);
   const dupSave = await save();
@@ -230,6 +248,7 @@ try {
   check("export uses the import format", exportLines[0] === "Date,Description,Amount,Spent From,Statement", exportLines[0]);
   check("export has every saved row", exportLines.length - 1 === savedRows, `${exportLines.length - 1} rows vs ${savedRows}`);
   check("export guards formula-like text", exported.includes("'=1+1 Taxi"));
+  check("export writes Bank account", /^2026-04-01,Rent,9000\.00,Bank account,/m.test(exported));
 
   check(
     "sidebar Export Data gives the same file",
@@ -252,6 +271,10 @@ try {
     roundTrip === `1 saved · ${savedRows} already imported`,
     roundTrip
   );
+
+  await readCsv(exportPath);
+  const again = await save();
+  check("importing the export unchanged saves nothing", again === `0 saved · ${savedRows} already imported`, again);
 
   // ── 7. Server rejects bad rows on its own ─────────────────────────────────
   const bad = await page.evaluate(async () => {

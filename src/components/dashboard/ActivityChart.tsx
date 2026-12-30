@@ -92,7 +92,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
           </div>
           <div className="flex items-center gap-1.5">
             <div style={{ width: "8px", height: "8px", borderRadius: "2px", backgroundColor: "#F4A13A" }} />
-            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Wallet &amp; Cash</span>
+            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Bank, Wallet &amp; Cash</span>
           </div>
         </div>
       </div>
@@ -135,7 +135,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
                     }}
                     title={`Credit card: ₱${card[i].toFixed(0)}`}
                   />
-                  {/* Wallet & cash */}
+                  {/* Bank, wallet & cash */}
                   <div
                     className="w-full max-w-[14px]"
                     style={{
@@ -145,7 +145,7 @@ export default function ActivityChart({ savedTransactions }: Props) {
                       transformOrigin: "bottom",
                       animation: `growUp 0.6s ease-out ${0.35 + i * 0.1}s both`,
                     }}
-                    title={`Wallet & cash: ₱${own[i].toFixed(0)}`}
+                    title={`Bank, wallet & cash: ₱${own[i].toFixed(0)}`}
                   />
                 </div>
               );

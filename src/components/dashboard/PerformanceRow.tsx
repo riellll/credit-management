@@ -1,6 +1,6 @@
 "use client";
 
-import type { StatementType } from "@/lib/transactions";
+import { ownFunds, SOURCE_COLORS, type StatementType } from "@/lib/transactions";
 
 interface Props {
   totalSpend: number;
@@ -12,11 +12,10 @@ interface ProgressBarProps {
   value: number;
   max: number;
   color: string;
-  trackColor: string;
   delay: string;
 }
 
-function ProgressBar({ label, value, max, color, trackColor, delay }: ProgressBarProps) {
+function ProgressBar({ label, value, max, color, delay }: ProgressBarProps) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   return (
     <div>
@@ -26,7 +25,7 @@ function ProgressBar({ label, value, max, color, trackColor, delay }: ProgressBa
           {pct.toFixed(0)}%
         </span>
       </div>
-      <div style={{ height: "7px", borderRadius: "4px", backgroundColor: trackColor, overflow: "hidden" }}>
+      <div style={{ height: "7px", borderRadius: "4px", backgroundColor: `${color}1F`, overflow: "hidden" }}>
         <div
           style={{
             height: "100%",
@@ -47,22 +46,14 @@ interface CardProps {
   statusLabel: string;
   statusColor: string;
   statusDot: string;
-  bar1Label: string;
-  bar1Value: number;
-  bar1Max: number;
-  bar1Color: string;
-  bar2Label: string;
-  bar2Value: number;
-  bar2Max: number;
-  bar2Color: string;
+  bars: { label: string; value: number; color: string }[];
+  /** What the bars are a share of. */
+  max: number;
   delay: string;
 }
 
 function PerformanceCard({
-  title, mainValue, statusLabel, statusColor, statusDot,
-  bar1Label, bar1Value, bar1Max, bar1Color,
-  bar2Label, bar2Value, bar2Max, bar2Color,
-  delay,
+  title, mainValue, statusLabel, statusColor, statusDot, bars, max, delay,
 }: CardProps) {
   return (
     <div
@@ -96,22 +87,9 @@ function PerformanceCard({
 
       {/* Progress bars */}
       <div className="flex flex-col gap-3">
-        <ProgressBar
-          label={bar1Label}
-          value={bar1Value}
-          max={bar1Max}
-          color={bar1Color}
-          trackColor="rgba(54,183,107,0.12)"
-          delay={`${parseFloat(delay) + 0.2}s`}
-        />
-        <ProgressBar
-          label={bar2Label}
-          value={bar2Value}
-          max={bar2Max}
-          color={bar2Color}
-          trackColor="rgba(244,161,58,0.12)"
-          delay={`${parseFloat(delay) + 0.3}s`}
-        />
+        {bars.map((bar, i) => (
+          <ProgressBar key={bar.label} {...bar} max={max} delay={`${parseFloat(delay) + 0.2 + i * 0.1}s`} />
+        ))}
       </div>
     </div>
   );
@@ -121,7 +99,8 @@ export default function PerformanceRow({ totalSpend, bySource }: Props) {
   // Spendwise tracks spending only, so there is no income to rate savings
   // against. What the two cards answer instead is where the money came from:
   // borrowed on the card, or paid out of funds already held.
-  const ownFunds = bySource.wallet + bySource.cash;
+  const own = ownFunds(bySource);
+  const max = Math.max(totalSpend, 1);
   const share = (value: number) => (totalSpend > 0 ? (value / totalSpend) * 100 : 0);
 
   const fmtPct = (v: number) => `${Math.max(0, v).toFixed(0)}%`;
@@ -144,30 +123,25 @@ export default function PerformanceRow({ totalSpend, bySource }: Props) {
           statusLabel="Borrowed"
           statusColor="#36B76B"
           statusDot="#36B76B"
-          bar1Label="Credit Card"
-          bar1Value={bySource.credit_card}
-          bar1Max={Math.max(totalSpend, 1)}
-          bar1Color="#36B76B"
-          bar2Label="Wallet & Cash"
-          bar2Value={ownFunds}
-          bar2Max={Math.max(totalSpend, 1)}
-          bar2Color="#F4A13A"
+          bars={[
+            { label: "Credit Card", value: bySource.credit_card, color: "#36B76B" },
+            { label: "Bank, Wallet & Cash", value: own, color: "#F4A13A" },
+          ]}
+          max={max}
           delay="0.25s"
         />
         <PerformanceCard
           title="Own Funds"
-          mainValue={fmtPct(share(ownFunds))}
-          statusLabel="Wallet & cash"
+          mainValue={fmtPct(share(own))}
+          statusLabel="Bank, wallet & cash"
           statusColor="#F4A13A"
           statusDot="#F4A13A"
-          bar1Label="Wallet"
-          bar1Value={bySource.wallet}
-          bar1Max={Math.max(totalSpend, 1)}
-          bar1Color="#36B76B"
-          bar2Label="Cash"
-          bar2Value={bySource.cash}
-          bar2Max={Math.max(totalSpend, 1)}
-          bar2Color="#F4A13A"
+          bars={[
+            { label: "Bank account", value: bySource.bank, color: SOURCE_COLORS.bank },
+            { label: "Wallet", value: bySource.wallet, color: "#36B76B" },
+            { label: "Cash", value: bySource.cash, color: "#F4A13A" },
+          ]}
+          max={max}
           delay="0.3s"
         />
       </div>

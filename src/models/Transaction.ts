@@ -42,7 +42,7 @@ const TransactionSchema = new Schema<ITransaction>(
     },
     type: {
       type: String,
-      enum: ["credit_card", "wallet", "cash"],
+      enum: ["credit_card", "bank", "wallet", "cash"],
       required: true,
       default: "wallet",
     },

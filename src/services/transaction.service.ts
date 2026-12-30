@@ -152,9 +152,9 @@ export async function createTransactions(
   };
 }
 
-// Manual entries cover spending that never appears on a statement. Card spend
-// comes from PDF uploads, so a card is not offered here.
-export type ManualTxType = Exclude<StatementType, "credit_card">;
+// Manual entries cover spending that never appears on a statement. Card and bank
+// spend come from uploads, so they are not offered here.
+export type ManualTxType = Exclude<StatementType, "credit_card" | "bank">;
 
 export type ManualTxInput = {
   date: string; // YYYY-MM-DD
