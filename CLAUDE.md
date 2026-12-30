@@ -196,6 +196,8 @@ Statement furniture is skipped by `NOISE_LINE` before blocks are built. The sect
 - **A bank is recognised by its layout, never its name.** UnionBank's name is not in its text, and GCash statements name other banks.
 - A recognised file whose table cannot be read returns no rows. It must not fall back to `parseTransactions()`, which reads the running balance as the amount.
 - **A row that does not add up is marked, not dropped or corrected**, and so is one that may be a move between the user's own accounts. "Bills Payment" is spending here: the card rule that skips it is not applied.
+- **A row it cannot read makes the statement incomplete**, and the window says that one may be missing. Never skip such a line silently.
+- It stops with a message at 5,000 rows or 500 pages, because file size alone does not limit the work.
 - Real statements stay out of the repository. `scripts/checks/bank-statements.mjs` uses made-up PDFs with the same layout.
 
 ### CSV Import

@@ -1,5 +1,7 @@
 import { columnOf, FORMATS, readHeadings, type BankId, type Format, type Headings, type Period } from './formats';
-import { centavos, compact, isAmount, joinText, openPdf, readPages, toCells, type Cell, type Line } from './layout';
+import { centavos, compact, isAmount, joinText, openPdf, readPages, StatementTooLongError, toCells, type Cell, type Line } from './layout';
+
+export { StatementTooLongError };
 
 /**
  * Reads GCash, BPI and UnionBank statements by where the text sits on the page,
@@ -37,13 +39,17 @@ export type BankStatement = {
 
 type RawRow = { date: string; reference: string | null; description: string; direction: 'in' | 'out'; amount: number; balance: number };
 
+/** Far more than a real statement has, and than can be saved from one file. */
+const MAX_ROWS = 5000;
+
 /** What the balances are checked with, in printed order and in centavos. */
 type Entry = { row: RawRow } | { opening: number } | { closing: number } | { unread: true };
 
 /**
  * Null when the file is not one of the three statements. A statement whose
  * table cannot be read has no rows. Pass the PDF's plain text if it is already
- * known: recognising the bank takes no more than that.
+ * known: recognising the bank takes no more than that. Throws a
+ * StatementTooLongError past a fixed number of rows or pages.
  */
 export async function readBankStatement(bytes: Uint8Array, plainText?: string): Promise<BankStatement | null> {
   const text = plainText ?? (await openPdf(bytes)).text;
@@ -78,6 +84,7 @@ function addPage(table: Table, format: Format, lines: Line[]) {
       continue;
     }
     if (!table.headings) continue;
+    if (table.entries.length > MAX_ROWS) throw new StatementTooLongError();
 
     const amounts = cells.filter((cell) => isAmount(cell.text));
     const summary = amounts.length > 0 && summaryBalance(cells, amounts);
@@ -104,6 +111,9 @@ function addPage(table: Table, format: Format, lines: Line[]) {
       };
       table.entries.push({ row: raw });
       rows.push({ y: line.y, reach: 3 * line.pieces[0].height, raw, words: [row.description] });
+    } else if (balance) {
+      // Two amounts are a row, even when its date cannot be read.
+      table.entries.push({ unread: true });
     } else if (!amounts.length && line.pieces[0].x > (table.headings.date?.right ?? 0)) {
       loose.push({ y: line.y, text: joinText(line.pieces), rowsAbove: rows.length });
     }
@@ -142,6 +152,8 @@ function toStatement(format: Format, period: Period | null, entries: Entry[]): B
       if (previous !== entry.closing) statement.complete = false;
     } else if ('unread' in entry) {
       statement.complete = false;
+      // The balance before the gap says nothing about the row after it.
+      previous = null;
     } else {
       const { date, direction, amount, balance, ...words } = entry.row;
       const expected: number | null = previous === null ? null : previous + (direction === 'in' ? amount : -amount);

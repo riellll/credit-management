@@ -24,35 +24,52 @@ const SAME_LINE = 2;
 const WORD_GAP = 0.18;
 const CELL_GAP = 0.6;
 
-const AMOUNT = /^(?:PHP)?[\d,]+\.\d{2}$/;
+// At most 12 digits before the point, which is exact as a number.
+const AMOUNT = /^(?:PHP)?(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})\.\d{2}$/;
+
+/** Far more than a real statement has. File size alone does not limit it. */
+export const MAX_PAGES = 500;
+
+/** Its message is for the user. */
+export class StatementTooLongError extends Error {
+  constructor() {
+    super('This statement is too long to read at once. Download it again for a shorter period.');
+  }
+}
 
 export const compact = (text: string) => text.replace(/\s+/g, '');
 export const isAmount = (text: string) => AMOUNT.test(compact(text));
 /** "PHP 1,234.56" as 123456, so that sums are exact. */
 export const centavos = (amount: string) => Number(amount.replace(/\D/g, ''));
 
-type PdfOptions = { pagerender?: (page: PdfPage) => Promise<string> };
+type PdfOptions = { pagerender?: (page: PdfPage) => Promise<string>; max?: number };
 
-/**
- * Never hands pdf-parse a Buffer. It copies one into memory that Node shares
- * between small Buffers, and then reads whatever is at the start of it.
- */
+/** Gives pdf-parse a plain copy of the bytes. */
 export async function openPdf(bytes: Uint8Array, options: PdfOptions = {}): Promise<{ text: string; numpages: number }> {
   return pdfParse(new Uint8Array(bytes), options);
 }
 
-/** Hands over the lines of each page in turn, top to bottom. */
+/** Hands over the lines of each page in turn, top to bottom, until `onPage` throws. */
 export async function readPages(bytes: Uint8Array, onPage: (lines: Line[]) => void): Promise<void> {
   let read = 0;
+  let failure: unknown = null;
   const { numpages } = await openPdf(bytes, {
+    max: MAX_PAGES,
     pagerender: async (page) => {
-      const { items } = await page.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: true });
-      onPage(toLines(items));
-      read++;
+      if (failure) return '';
+      try {
+        const { items } = await page.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: true });
+        onPage(toLines(items));
+        read++;
+      } catch (error) {
+        failure = error;
+      }
       return '';
     },
   });
   // pdf-parse passes over a page that fails, which would lose its rows unseen.
+  if (failure) throw failure;
+  if (numpages > MAX_PAGES) throw new StatementTooLongError();
   if (read !== numpages) throw new Error(`Read ${read} of ${numpages} pages`);
 }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractText, parseTransactions } from '@/services/pdf.service';
-import { readBankStatement } from '@/services/statements';
+import { readBankStatement, StatementTooLongError } from '@/services/statements';
 import { toUpload } from '@/services/statements/upload';
 import { consumeUploadQuota } from '@/services/usage.service';
 import { requireSession } from '@/lib/authz';
@@ -59,6 +59,9 @@ export async function POST(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     );
   } catch (error) {
+    if (error instanceof StatementTooLongError) {
+      return NextResponse.json({ error: error.message }, { status: 422 });
+    }
     console.error('PDF parse error:', error);
     return NextResponse.json(
       { error: 'Failed to parse PDF' },
