@@ -2,12 +2,12 @@
 
 Upload a PDF bank statement, get your spending back as data you can search, categorise and chart.
 
-Built for Philippine statements — Maya Black credit cards and the Maya wallet — with a parser per format, because the two share almost nothing structurally.
+Built for Philippine statements: Maya Black credit cards, the Maya wallet, GCash, BPI and UnionBank. GCash, BPI and UnionBank print a balance on every row, so each row is checked against it.
 
 ## What it does
 
 - **Parses PDF statements** into individual transactions: date, merchant, amount, source
-- **Tells sources apart** — credit card, e-wallet, cash — so you can see what was borrowed versus paid from money you had
+- **Tells sources apart** — credit card, bank account, e-wallet, cash — so you can see what was borrowed versus paid from money you had
 - **Refuses duplicates**, so re-uploading a statement can't double your spending
 - **Charts it** — monthly totals, category breakdown, spend split by source
 - **Answers questions about it** via an AI assistant that can also add expenses you describe in chat
@@ -16,7 +16,7 @@ Built for Philippine statements — Maya Black credit cards and the Maya wallet 
 
 **Spendwise tracks money you spend. It has no concept of income.**
 
-Every imported transaction is spending, stored as a positive number. A transaction's `type` says where the money came *from* — `credit_card`, `wallet` or `cash` — never which direction it moved.
+Every imported transaction is spending, stored as a positive number. A transaction's `type` says where the money came *from* — `credit_card`, `bank`, `wallet` or `cash` — never which direction it moved.
 
 That means some rows are deliberately **not** imported, and the upload screen tells you which:
 
@@ -24,7 +24,9 @@ That means some rows are deliberately **not** imported, and the upload screen te
 |---|---|
 | Card bill payment | Settles purchases already recorded — counting it charges the same pesos twice |
 | Refund | Money coming back, which isn't modelled |
-| Wallet deposit | Money received |
+| Deposit or transfer received | Money received |
+
+A transfer to another of your own accounts, or a cash withdrawal, may be counted twice if you record the other side too. On GCash, BPI and UnionBank statements the upload screen marks those rows, and you decide which to remove.
 
 ## Getting started
 
