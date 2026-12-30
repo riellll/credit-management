@@ -153,7 +153,7 @@ export default function TransactionsPage() {
           >
             {/* Search */}
             <div
-              className="flex items-center gap-2 flex-1 px-3 py-2 rounded-lg max-sm:basis-full"
+              className="flex items-center gap-2 flex-1 lg:min-w-0 px-3 py-2 rounded-lg max-sm:basis-full"
               style={{ border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2">
@@ -165,7 +165,7 @@ export default function TransactionsPage() {
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 placeholder="Search transactions..."
-                className="flex-1 bg-transparent outline-none"
+                className="flex-1 lg:min-w-0 bg-transparent outline-none"
                 style={{ fontSize: "13px", color: "var(--text-medium)" }}
               />
               {search && (
@@ -196,7 +196,7 @@ export default function TransactionsPage() {
             </button>
 
             {/* Filter pills */}
-            <div className="flex flex-wrap items-center gap-1.5" style={{ backgroundColor: "var(--surface-hover)", borderRadius: "8px", padding: "3px" }}>
+            <div className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap lg:shrink-0" style={{ backgroundColor: "var(--surface-hover)", borderRadius: "8px", padding: "3px" }}>
               {(["all", ...STATEMENT_TYPES] as const).map((f) => (
                 <button
                   key={f}
