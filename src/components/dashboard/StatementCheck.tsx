@@ -1,20 +1,22 @@
-import { ArrowLeftRight, CircleCheck, TriangleAlert } from "lucide-react";
+import { ArrowLeftRight, CircleCheck, Info, TriangleAlert } from "lucide-react";
 import type { BalanceCheck } from "@/services/pdf.service";
 import { plural } from "@/lib/utils";
 
 /** Whether the rows add up to the balances printed on the statement. */
 function balanceMessage({ rows, checked, matching, complete }: BalanceCheck, marked: number): string {
   const wrong = checked - matching;
-  if (wrong > 0 && marked > 0) {
-    return `${wrong} of ${plural(rows, "row")} ${wrong === 1 ? "does" : "do"} not match the balances printed on the statement. Compare the marked ${wrong === 1 ? "row" : "rows"} with it.`;
+  if (marked > 0) {
+    const which = rows === 1 ? "The row" : `${marked} of ${rows} rows`;
+    return `${which} ${marked === 1 ? "does" : "do"} not match the balances printed on the statement. Compare the marked ${marked === 1 ? "row" : "rows"} with it. A row may also be missing.`;
   }
   if (!complete) return "A row may be missing or misread. Compare this list with the statement.";
   if (wrong > 0) {
     return `${plural(wrong, "row")} did not match the balances printed on the statement. You have changed or removed ${wrong === 1 ? "it" : "them"}.`;
   }
   if (checked === 0) return "The statement has no earlier balance to check this against.";
+  if (rows === 1) return "The row matches the balances printed on the statement.";
   if (checked === rows) return `All ${plural(rows, "row")}, money received included, match the balances printed on the statement.`;
-  return `${matching} of ${plural(rows, "row")} match the balances printed on the statement, money received included. The oldest row has no earlier balance to check against.`;
+  return `${matching} of ${rows} rows ${matching === 1 ? "matches" : "match"} the balances printed on the statement, money received included. The oldest row has no earlier balance to check against.`;
 }
 
 interface Props {
@@ -27,7 +29,8 @@ interface Props {
 
 /** What is known about a statement that prints a balance on every row. */
 export default function StatementCheck({ check, marked, transfers }: Props) {
-  const passed = check.complete && check.checked > 0 && marked === 0;
+  const passed = check.complete && check.checked > 0 && check.matching === check.checked;
+  const warning = !check.complete || marked > 0;
   return (
     <div
       className="flex flex-col gap-2"
@@ -35,17 +38,19 @@ export default function StatementCheck({ check, marked, transfers }: Props) {
         marginBottom: "16px",
         padding: "10px 12px",
         borderRadius: "8px",
-        border: `1px solid ${passed ? "var(--border-base)" : "#F4A13A"}`,
+        border: `1px solid ${warning ? "#F4A13A" : "var(--border-base)"}`,
         backgroundColor: "var(--surface-subtle)",
         fontSize: "12px",
         color: "var(--text-medium)",
       }}
     >
       <p className="flex gap-2">
-        {passed ? (
+        {warning ? (
+          <TriangleAlert size={15} color="#F4A13A" className="shrink-0 mt-px" aria-hidden />
+        ) : passed ? (
           <CircleCheck size={15} color="#36B76B" className="shrink-0 mt-px" aria-hidden />
         ) : (
-          <TriangleAlert size={15} color="#F4A13A" className="shrink-0 mt-px" aria-hidden />
+          <Info size={15} color="var(--text-secondary)" className="shrink-0 mt-px" aria-hidden />
         )}
         <span>{balanceMessage(check, marked)}</span>
       </p>
@@ -71,7 +76,7 @@ export function RowMarks({ id, balanceMismatch, mayBeTransfer }: { id: string; b
       {balanceMismatch && (
         <p className="flex gap-1.5">
           <TriangleAlert size={12} color="#F4A13A" className="shrink-0 mt-0.5" aria-hidden />
-          Does not match the printed balance. Check the amount.
+          Does not match the printed balance. Check the amount. A row next to it may be missing.
         </p>
       )}
       {mayBeTransfer && (

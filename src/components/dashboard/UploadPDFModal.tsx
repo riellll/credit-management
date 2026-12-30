@@ -378,8 +378,15 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
 
           {/* Drop zone */}
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => fileRef.current?.click()}
-            className="flex flex-col items-center justify-center cursor-pointer transition-all"
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault(); // Space would scroll the window
+              fileRef.current?.click();
+            }}
+            className="flex flex-col items-center justify-center cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36B76B]"
             style={{
               border: `2px dashed ${file && kind ? "#36B76B" : "var(--border-base)"}`,
               borderRadius: "12px",
@@ -585,7 +592,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             <StatementCheck
               check={balanceCheck}
               marked={[...rows, ...skipped].filter((r) => r.balanceMismatch).length}
-              transfers={rows.filter((r) => r.mayBeTransfer).length}
+              // Saved rows can no longer be removed here.
+              transfers={state === "saved" ? 0 : rows.filter((r) => r.mayBeTransfer).length}
             />
           )}
 

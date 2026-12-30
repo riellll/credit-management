@@ -2,7 +2,7 @@
 // ./samples/bank-statements.mjs, are uploaded in the browser. Every row has the
 // right date, description and amount, rows are checked against the printed
 // balances, possible transfers are marked, and saved rows count as "Bank
-// account" on every page. Runs in two throwaway demo accounts, so it needs no
+// account" on every page. Runs in three throwaway demo accounts, so it needs no
 // seeded session, and deletes them at the end.
 //
 //   node scripts/checks/bank-statements.mjs [baseUrl] [--shots <folder>]
@@ -128,6 +128,8 @@ function uploadOn(page) {
         const notes = cells.parentElement.innerText;
         return `${date.value} | ${title} | ${amount}${notes.includes(transfer) ? " *" : ""}${notes.includes(mismatch) ? " !" : ""}`;
       }), [MISMATCH, TRANSFER]);
+  /** The green tick, which says that every checked row matched. */
+  const ticked = async () => (await modal.locator(".lucide-circle-check").count()) === 1;
   const received = async () => (await modal.locator("p").allInnerTexts()).filter((text) => / \((incoming|payment|refund)\)/.test(text));
   const source = () => modal.locator("#statement-source").inputValue();
   const says = (text) => modal.getByText(text).first().waitFor({ timeout: 8_000 }).then(() => true, () => false);
@@ -135,7 +137,7 @@ function uploadOn(page) {
     await modal.getByRole("button", { name: /^Save \d+ transaction/ }).click();
     return (await modal.getByText(/^\d+ saved/).innerText()).trim();
   }
-  return { modal, upload, spending, received, source, says, save };
+  return { modal, upload, spending, received, source, says, ticked, save };
 }
 
 const sum = (rows) => Math.round(rows.reduce((total, row) => total + Number(row.split(" | ")[2].split(" ")[0]), 0) * 100) / 100;
@@ -144,7 +146,7 @@ const shot = async (page, name) => shots && (await page.screenshot({ path: `${sh
 /** Each sample as printed, then saved, and uploaded again. */
 async function samples() {
   const page = await demoAccount();
-  const { upload, spending, received, source, says, save } = uploadOn(page);
+  const { modal, upload, spending, received, source, says, ticked, save } = uploadOn(page);
   const api = `${BASE}/api/transactions`;
   const { transactions } = await (await page.request.get(api)).json();
   for (const s of transactions) await page.request.delete(api, { data: { type: "statement", statement_id: s.id } });
@@ -156,12 +158,13 @@ async function samples() {
     same(`${bank}: adds up`, sum(rows), expected.total);
     same(`${bank}: money received is not counted`, await received(), expected.received);
     same(`${bank}: Spent From`, await source(), expected.source);
-    check(`${bank}: says the rows match the printed balances`, await says(expected.says));
+    check(`${bank}: says the rows match the printed balances, with a tick`, (await says(expected.says)) && (await ticked()));
     const marked = expected.spending.filter((row) => row.endsWith("*")).length;
     check(`${bank}: says how many may be transfers, and why it matters`, await says(new RegExp(`^${marked} rows? may be .*between your own accounts.*counts the money twice`)));
     const body = await response.text();
     check(`${bank}: the answer is not cached and has only the rows`, /no-store/.test(response.headers()["cache-control"]) && !/MADE-UP|balance"|reference/i.test(body));
     same(`${bank}: saves`, await save(), `${expected.spending.length} saved`);
+    same(`${bank}: once saved, no advice to remove rows`, await modal.getByText(/counts the money twice/).count(), 0);
   }
   await upload(makeSample("unionbank"));
   same("The same file again saves nothing", await save(), "0 saved · 6 already imported");
@@ -251,22 +254,25 @@ async function phone(storageState, theme) {
 // ── When something is wrong with the file ───────────────────────────────────
 async function troubles() {
   const page = await demoAccount();
-  const { modal, upload, spending, received, says } = uploadOn(page);
+  const { modal, upload, spending, received, says, ticked } = uploadOn(page);
 
-  // A changed amount, and GCash's own wording for a transfer to a bank.
+  // Two changed amounts, and GCash's own wording for a transfer to a bank.
   const { rows, ...rest } = STATEMENTS.gcash;
   const sent = rows.map((row, i) => (i === 3 ? [row[0], "Sent GCash to Sample Bank with account ending in 0002", row[2]] : row));
-  await upload(makeSample("gcash", { data: { ...rest, rows: sent }, printed: { 5: -398900 } }));
+  await upload(makeSample("gcash", { data: { ...rest, rows: sent }, printed: { 1: -228450, 5: -398900 } }));
   const changed = [...EXPECTED.gcash.spending];
+  changed[0] = "2026-11-03 | Payment to Sample Grocery | 2284.50 !";
   changed[2] = "2026-11-07 | Sent GCash to Sample Bank with account ending in 0002 | 2316.75 *";
   changed[3] = "2026-11-12 | Payment to Sample Food Delivery | 3989.00 !";
-  same("A changed amount: that row is marked and stays in the list", await spending(), changed);
-  check("and the window says so", await says("1 of 12 rows does not match the balances printed on the statement. Compare the marked row with it."));
+  same("Changed amounts: those rows are marked and stay in the list", await spending(), changed);
+  check("and the window says so", await says("2 of 12 rows do not match the balances printed on the statement. Compare the marked rows with it. A row may also be missing."));
   await modal.locator("#tx-title-2").fill("Sent to savings");
   await modal.locator("#tx-amount-3").fill("389.00");
   same("Correcting the amount clears its mark, and a new description keeps the transfer mark", (await spending()).slice(2, 4),
     ["2026-11-07 | Sent to savings | 2316.75 *", "2026-11-12 | Payment to Sample Food Delivery | 389.00"]);
-  check("and the window then no longer asks to compare it", await says("1 row did not match the balances printed on the statement. You have changed or removed it."));
+  check("and the window counts the one still marked", await says("1 of 12 rows does not match the balances printed on the statement. Compare the marked row with it."));
+  await modal.getByRole("button", { name: "Remove transaction 1", exact: true }).click();
+  check("With none left, it says so without a tick", (await says("2 rows did not match the balances printed on the statement. You have changed or removed them.")) && !(await ticked()));
 
   await upload(makeSample("unionbank", { printed: { 1: 1900000 } }));
   same("A changed amount in money received is marked too", (await received()).filter((row) => row.includes(MISMATCH)).map((row) => row.slice(0, 10)), ["2026-11-09"]);
@@ -291,14 +297,43 @@ async function troubles() {
     [["2026-12-15 | Bills Payment | 100.00", "2026-12-31 | Debit Purchase | 200.00", "2027-01-01 | Debit Purchase | 300.00"], ["2027-01-14 · INTEREST EARNED · ₱1.00 (incoming)"]]);
 }
 
+/** Rows that cannot be read, a statement with one row, and one that is far too long. */
+async function limits() {
+  const page = await demoAccount();
+  const { upload, spending, received, says, ticked } = uploadOn(page);
+  const missing = () => says("A row may be missing or misread. Compare this list with the statement.");
+
+  // The letter O, and an amount without digits.
+  for (const [amount, name] of [["3,24O.00", "an unreadable amount"], [",,,.00", "an amount without digits"]]) {
+    await upload(makeSample("bpi", { printed: { 2: amount } }));
+    same(`A row in the middle with ${name}: the others are right and not marked`, [await spending(), await received()],
+      [EXPECTED.bpi.spending.filter((row) => !row.includes("BILLER")), EXPECTED.bpi.received]);
+    check("and the window says that one is missing, without a tick", (await missing()) && !(await ticked()));
+  }
+  // UnionBank prints no closing balance to give this one away.
+  const { rows, ...rest } = STATEMENTS.unionbank;
+  await upload(makeSample("unionbank", { data: { ...rest, rows: rows.map((row, i) => (i === 7 ? ["11-27-26", ...row.slice(1)] : row)) } }));
+  check("The newest row with an unreadable date: the window says that one is missing", (await missing()) && (await spending()).length === 5);
+
+  await upload(makeSample("bpi", { data: { ...STATEMENTS.bpi, rows: STATEMENTS.bpi.rows.slice(2, 3) } }));
+  check("A statement with one row", (await says("The row matches the balances printed on the statement.")) && (await ticked()));
+
+  const long = "This statement is too long to read at once. Download it again for a shorter period.";
+  const many = Array.from({ length: 5100 }, (_, i) => rows[i % rows.length]);
+  for (const [name, sample] of [["5,100 rows", makeSample("unionbank", { data: { ...rest, open: 1e10, rows: many } })], ["over 500 pages", makeSample("bpi", { empty: 500 })]]) {
+    const response = await upload(sample);
+    check(`A statement with ${name} is refused, and says what to do`, response.status() === 422 && (await says(long)));
+  }
+}
+
 try {
   const part = (name, run) => run().catch((e) => check(`${name}: ran to the end`, false, String(e?.message ?? e).split("\n")[0]));
-  await Promise.all([part("The samples", samples), part("Troubles", troubles)]);
+  await Promise.all([part("The samples", samples), part("Troubles", troubles), part("Limits", limits)]);
   same("No page errors", pageErrors, []);
 } finally {
   const removed = await Promise.all(accounts.map((page) =>
     page.evaluate(async () => (await fetch("/api/demo/exit", { method: "POST" })).ok).catch(() => false)));
-  check("The demo accounts are deleted", removed.length === 2 && removed.every(Boolean));
+  check("The demo accounts are deleted", removed.length === 3 && removed.every(Boolean));
   await browser.close();
 }
 

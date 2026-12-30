@@ -138,8 +138,8 @@ export default function PerformanceRow({ totalSpend, bySource }: Props) {
           statusDot="#F4A13A"
           bars={[
             { label: "Bank account", value: bySource.bank, color: SOURCE_COLORS.bank },
-            { label: "Wallet", value: bySource.wallet, color: "#36B76B" },
-            { label: "Cash", value: bySource.cash, color: "#F4A13A" },
+            { label: "Wallet", value: bySource.wallet, color: SOURCE_COLORS.wallet },
+            { label: "Cash", value: bySource.cash, color: SOURCE_COLORS.cash },
           ]}
           max={max}
           delay="0.3s"

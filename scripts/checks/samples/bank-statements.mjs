@@ -6,9 +6,10 @@
 //
 // ../bank-statements.mjs calls makeSample() itself. Its options:
 //   data      other rows than the usual ones, in the shape of STATEMENTS below
-//   printed   { [row]: centavos }  prints another amount and leaves the balances
+//   printed   { [row]: centavos or text }  prints another amount and leaves the balances
 //   omit      a row to leave out, although the balances still count it
 //   headings  false leaves out the Debit, Credit and Balance headings
+//   empty     a number of empty pages to add at the end
 
 import fs from "node:fs";
 import path from "node:path";
@@ -18,7 +19,7 @@ import { fileURLToPath } from "node:url";
 const WIDTHS = "278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584"
   .split(" ").map(Number);
 const width = (text, size) => ([...text].reduce((sum, c) => sum + WIDTHS[c.charCodeAt(0) - 32], 0) * size) / 1000;
-const plain = (centavos) => (Math.abs(centavos) / 100).toFixed(2);
+const plain = (amount) => (typeof amount === "string" ? amount : (Math.abs(amount) / 100).toFixed(2));
 const commas = (centavos) => plain(centavos).replace(/\B(?=(\d{3})+\.)/g, ",");
 const NOTE = "MADE-UP SAMPLE FOR TESTING. NOT A REAL STATEMENT.";
 
@@ -50,7 +51,7 @@ function pdf(pages) {
       `<< /Length ${content.length} >>\nstream\n${content}\nendstream`
     );
   }
-  // A real statement is never under 4 KB, which src/services/pdf.service.ts cannot always read.
+  // Padded, as a real statement is larger than these.
   let out = `%PDF-1.4\n%${" ".repeat(4096)}\n`;
   const at = [];
   objects.forEach((object, i) => {
@@ -216,12 +217,13 @@ const total = (rows, sign) => rows.reduce((sum, r) => sum + (Math.sign(r.amount)
 const LAYOUTS = { gcash, bpi, unionbank };
 
 /** The PDF of a made-up statement: 'gcash', 'bpi' or 'unionbank'. */
-export function makeSample(bank, { data = STATEMENTS[bank], printed = {}, omit = null, headings = true } = {}) {
+export function makeSample(bank, { data = STATEMENTS[bank], printed = {}, omit = null, headings = true, empty = 0 } = {}) {
   let balance = data.open;
   const rows = data.rows.map(([date, description, amount, details], position) => ({
     date, text: [description].flat(), amount, details, position, printed: printed[position] ?? amount, balance: (balance += amount),
   }));
-  return pdf(LAYOUTS[bank](data, rows.filter((r) => r.position !== omit), { open: data.open, close: balance, headings }));
+  const pages = LAYOUTS[bank](data, rows.filter((r) => r.position !== omit), { open: data.open, close: balance, headings });
+  return pdf([...pages, ...Array(empty).fill(page(612, 792, "line"))]);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
