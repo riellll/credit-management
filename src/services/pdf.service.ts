@@ -10,6 +10,10 @@ export type ParsedTransaction = {
   post?: string | null;
   title: string;
   amount?: number | null;
+  /** The amount does not lead from the previous printed balance to this one. */
+  balanceMismatch?: boolean;
+  /** Worded like a move between the user's own accounts. */
+  mayBeTransfer?: boolean;
 };
 
 /** A row that moved money but is not spending. */
@@ -18,6 +22,18 @@ export type SkippedRow = {
   title: string;
   amount: number;
   reason: 'payment' | 'refund' | 'incoming';
+  balanceMismatch?: boolean;
+};
+
+/** How the rows of a statement compare with the balances printed on it. */
+export type BalanceCheck = {
+  /** Every row on the statement, money received too. */
+  rows: number;
+  /** Rows with a balance before them to check against. */
+  checked: number;
+  matching: number;
+  /** False when a row is known to be missing. */
+  complete: boolean;
 };
 
 export type ParseResult = {
@@ -25,6 +41,8 @@ export type ParseResult = {
   statementType: StatementType;
   /** Surfaced to the user so a skipped row never looks like a parser miss. */
   skipped: SkippedRow[];
+  /** Only for statements read by src/services/statements, which print a balance on every row. */
+  balanceCheck?: BalanceCheck;
 };
 
 const MONTHS: Record<string, number> = {

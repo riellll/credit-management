@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractText, parseTransactions } from '@/services/pdf.service';
+import { readBankStatement } from '@/services/statements';
+import { toUpload } from '@/services/statements/upload';
 import { consumeUploadQuota } from '@/services/usage.service';
 import { requireSession } from '@/lib/authz';
 
@@ -47,12 +49,13 @@ export async function POST(request: NextRequest) {
     }
 
     const text = await extractText(file);
-    const { transactions, statementType, skipped } = parseTransactions(text);
+    const statement = await readBankStatement(new Uint8Array(await file.arrayBuffer()), text);
+    const { transactions, statementType, skipped, balanceCheck } = statement ? toUpload(statement) : parseTransactions(text);
 
     // The raw extracted text stays on the server: the client only needs the
     // parsed rows, and echoing the whole statement back is needless exposure.
     return NextResponse.json(
-      { transactions, statementType, skipped },
+      { transactions, statementType, skipped, balanceCheck },
       { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     );
   } catch (error) {
