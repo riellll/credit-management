@@ -12,18 +12,26 @@ import { localToday } from "@/lib/utils";
  * Naming note: the wallet type covers e-money balances (Maya Wallet, GCash),
  * which BSP licenses as Electronic Money Issuers. "Debit" was the old name
  * here and was a category error — a debit card is the *instrument* used to
- * reach a wallet or bank balance, not the source of the money. A bank/savings
- * account (Maya Bank, BPI) is a fourth source and would want its own value
- * rather than being folded into wallet.
+ * reach a wallet or bank balance, not the source of the money. That balance is
+ * `bank` when it is a deposit account (BPI, UnionBank).
  */
-export type StatementType = "credit_card" | "wallet" | "cash";
+export type StatementType = "credit_card" | "bank" | "wallet" | "cash";
 
-export const STATEMENT_TYPES: StatementType[] = ["credit_card", "wallet", "cash"];
+export const STATEMENT_TYPES: StatementType[] = ["credit_card", "bank", "wallet", "cash"];
 
 const LABELS: Record<StatementType, string> = {
   credit_card: "Credit Card",
+  bank: "Bank account",
   wallet: "Wallet",
   cash: "Cash",
+};
+
+/** Badge and bar colours. */
+export const SOURCE_COLORS: Record<StatementType, string> = {
+  credit_card: "#36B76B",
+  bank: "#3B82F6",
+  wallet: "#F4A13A",
+  cash: "#6B7280",
 };
 
 /** Human-facing name for a spending source. */
@@ -57,11 +65,16 @@ export function totalSpend(rows: { amount?: number | null }[]): number {
 export function spendByType(
   rows: { amount?: number | null; type?: StatementType }[]
 ): Record<StatementType, number> {
-  const totals: Record<StatementType, number> = { credit_card: 0, wallet: 0, cash: 0 };
+  const totals: Record<StatementType, number> = { credit_card: 0, bank: 0, wallet: 0, cash: 0 };
   for (const row of rows) {
     if (row.type && row.type in totals) totals[row.type] += spendOf(row.amount);
   }
   return totals;
+}
+
+/** Spent from money the user already had, rather than borrowed on a card. */
+export function ownFunds(bySource: Record<StatementType, number>): number {
+  return bySource.bank + bySource.wallet + bySource.cash;
 }
 
 /**

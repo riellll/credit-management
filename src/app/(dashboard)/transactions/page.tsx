@@ -7,7 +7,7 @@ import { useTransactions, useQueryClient, invalidateTransactions } from "@/hooks
 import { useSession } from "@/lib/auth-client";
 import LoadErrorPanel from "@/components/dashboard/LoadErrorPanel";
 import RefreshErrorNotice from "@/components/dashboard/RefreshErrorNotice";
-import { spendOf, spendByType, statementTypeLabel, isWithinLastDays, newestFirst, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
+import { spendOf, spendByType, ownFunds, statementTypeLabel, isWithinLastDays, newestFirst, SOURCE_COLORS, STATEMENT_TYPES, type StatementType } from "@/lib/transactions";
 import { plural } from "@/lib/utils";
 
 type Tx = {
@@ -22,13 +22,6 @@ type Tx = {
 type FlatTx = Tx & { source: string };
 
 const ITEMS_PER_PAGE = 25;
-
-// Badge colour per spending source. Not a direction — every row is spending.
-const SOURCE_COLOR: Record<StatementType, string> = {
-  credit_card: "#36B76B",
-  wallet: "#F4A13A",
-  cash: "#6B7280",
-};
 
 export default function TransactionsPage() {
   const router = useRouter();
@@ -138,7 +131,7 @@ export default function TransactionsPage() {
             {[
               { label: "Total Spend", value: fmt(totalSpend), color: "#F4A13A", bg: "rgba(244,161,58,0.08)" },
               { label: "On Credit Card", value: fmt(bySource.credit_card), color: "#36B76B", bg: "rgba(54,183,107,0.08)" },
-              { label: "Wallet & Cash", value: fmt(bySource.wallet + bySource.cash), color: "#6B7280", bg: "rgba(107,114,128,0.08)" },
+              { label: "Bank, Wallet & Cash", value: fmt(ownFunds(bySource)), color: "#6B7280", bg: "rgba(107,114,128,0.08)" },
             ].map((card) => (
               <div
                 key={card.label}
@@ -160,7 +153,7 @@ export default function TransactionsPage() {
           >
             {/* Search */}
             <div
-              className="flex items-center gap-2 flex-1 px-3 py-2 rounded-lg max-sm:basis-full"
+              className="flex items-center gap-2 flex-1 lg:min-w-0 px-3 py-2 rounded-lg max-sm:basis-full"
               style={{ border: "1px solid var(--border-base)", backgroundColor: "var(--surface)" }}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" strokeWidth="2">
@@ -172,7 +165,7 @@ export default function TransactionsPage() {
                 value={search}
                 onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 placeholder="Search transactions..."
-                className="flex-1 bg-transparent outline-none"
+                className="flex-1 lg:min-w-0 bg-transparent outline-none"
                 style={{ fontSize: "13px", color: "var(--text-medium)" }}
               />
               {search && (
@@ -203,7 +196,7 @@ export default function TransactionsPage() {
             </button>
 
             {/* Filter pills */}
-            <div className="flex items-center gap-1.5" style={{ backgroundColor: "var(--surface-hover)", borderRadius: "8px", padding: "3px" }}>
+            <div className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap lg:shrink-0" style={{ backgroundColor: "var(--surface-hover)", borderRadius: "8px", padding: "3px" }}>
               {(["all", ...STATEMENT_TYPES] as const).map((f) => (
                 <button
                   key={f}
@@ -280,7 +273,7 @@ export default function TransactionsPage() {
                   <tbody>
                     {paginated.map((tx, i) => {
                       const typeLabel = statementTypeLabel(tx.type);
-                      const typeColor = SOURCE_COLOR[tx.type ?? "wallet"] ?? "#9CA3AF";
+                      const typeColor = SOURCE_COLORS[tx.type ?? "wallet"] ?? "#9CA3AF";
                       const typeBg = `${typeColor}1F`;
 
                       return (

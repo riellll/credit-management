@@ -53,7 +53,7 @@ const label = ({ month }) => `${NAMES[Number(month.slice(5)) - 1]} ${month.slice
 const barsOf = (rows, only = null) =>
   rows.flatMap((d) => {
     const shown = !only || d === only;
-    return [`${label(d)} credit card: ₱${shown ? d.card : 0}`, `${label(d)} wallet & cash: ₱${shown ? d.own : 0}`];
+    return [`${label(d)} credit card: ₱${shown ? d.card : 0}`, `${label(d)} bank, wallet & cash: ₱${shown ? d.own : 0}`];
   });
 
 // Cash was only ever used in the oldest month, so it has no bar in the latest 12.
@@ -94,7 +94,7 @@ async function open(storageState, options, path) {
 /** A slow browser is "idle" before it asks for the transactions, so wait for a bar. */
 const charted = (page) => page.locator('main [title*="credit card: "]').first().waitFor({ state: "attached" });
 const barTitles = (page) =>
-  page.locator('main [title*="credit card: "], main [title*="wallet & cash: "]').evaluateAll((els) => els.map((el) => el.title));
+  page.locator('main [title*="credit card: "], main [title*="bank, wallet & cash: "]').evaluateAll((els) => els.map((el) => el.title));
 const totalSpend = (page) => page.locator("main").getByText("Total Spend", { exact: true }).locator("xpath=../following-sibling::p[1]").innerText();
 
 async function analytics(state, timezoneId) {
@@ -127,7 +127,7 @@ async function analytics(state, timezoneId) {
   check(`${timezoneId}: the chart then names the month cash was last used, not that there is none`,
     (await says("No cash spending in the latest 12 months. Last used in May 2024.")) && !(await says(none)));
   await select.selectOption({ label: label(DATA[0]) });
-  same("choosing that month shows its bar", await barTitles(page), [`${label(DATA[0])} credit card: ₱0`, `${label(DATA[0])} wallet & cash: ₱${CASH.amount}`]);
+  same("choosing that month shows its bar", await barTitles(page), [`${label(DATA[0])} credit card: ₱0`, `${label(DATA[0])} bank, wallet & cash: ₱${CASH.amount}`]);
   await page.context().close();
 }
 

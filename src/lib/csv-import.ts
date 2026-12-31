@@ -340,7 +340,8 @@ export function parseSourceCell(raw: string): StatementType | null {
   if (isStatementType(v)) return v;
   const word = v.replace(/[^a-z]/g, "");
   if (["creditcard", "card", "cc", "credit"].includes(word)) return "credit_card";
-  if (["wallet", "ewallet", "gcash", "maya", "paymaya", "debit", "debitcard", "bank"].includes(word)) return "wallet";
+  if (["wallet", "ewallet", "gcash", "maya", "paymaya", "debit", "debitcard"].includes(word)) return "wallet";
+  if (["bank", "bankaccount"].includes(word)) return "bank";
   if (word === "cash") return "cash";
   return null;
 }

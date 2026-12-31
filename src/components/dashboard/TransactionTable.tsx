@@ -1,6 +1,6 @@
 "use client";
 
-import { newestFirst, statementTypeLabel, type StatementType } from "@/lib/transactions";
+import { newestFirst, SOURCE_COLORS, statementTypeLabel, type StatementType } from "@/lib/transactions";
 
 type Tx = {
   date?: string | null;
@@ -30,15 +30,9 @@ export default function TransactionTable({ savedTransactions }: Props) {
   ));
 
   // Every row is spending; the only thing worth badging is where it came from.
-  const SOURCE_COLOR: Record<StatementType, string> = {
-    credit_card: "#36B76B",
-    wallet: "#F4A13A",
-    cash: "#6B7280",
-  };
-
   const getSourceBadge = (tx: FlatTx): { label: string; color: string } => {
     if (!tx.type) return { label: "—", color: "#9CA3AF" };
-    return { label: statementTypeLabel(tx.type), color: SOURCE_COLOR[tx.type] ?? "#9CA3AF" };
+    return { label: statementTypeLabel(tx.type), color: SOURCE_COLORS[tx.type] ?? "#9CA3AF" };
   };
 
   return (

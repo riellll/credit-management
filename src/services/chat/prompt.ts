@@ -108,6 +108,7 @@ ${today}
 - Total transactions: ${allTxs.length}
 - Total spend: ₱${totalSpend.toFixed(2)}
 - Spent on credit card: ₱${bySource.credit_card.toFixed(2)}
+- Spent from bank account: ₱${bySource.bank.toFixed(2)}
 - Spent from wallet: ₱${bySource.wallet.toFixed(2)}
 - Spent in cash: ₱${bySource.cash.toFixed(2)}
 
@@ -118,8 +119,8 @@ ${statementList || 'No statements uploaded yet.'}
 Each row: DATE | DESCRIPTION | AMOUNT | SOURCE. **Every row is money the user spent** —
 Spendwise does not track income, deposits or received money, so there are no incoming
 rows and no net-flow figure to report. The amount is always a positive figure spent.
-SOURCE says where it was spent from: Credit Card (borrowed), Wallet (e-money balance)
-or Cash. If the user asks about income, savings or net flow, say plainly that Spendwise
+SOURCE says where it was spent from: Credit Card (borrowed), Bank account, Wallet (e-money
+balance) or Cash. If the user asks about income, savings or net flow, say plainly that Spendwise
 tracks spending only.
 
 ${txLines || 'No transactions available yet.'}

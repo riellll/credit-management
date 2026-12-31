@@ -100,7 +100,8 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `verify-demo-mode.mjs` | Walks the whole demo sandbox flow — 18 checks, no session needed |
 | `expire-demo-sandboxes.mjs` | Back-dates every sandbox so the cleanup cron has something to sweep |
 | `verify-upload-flow.mjs` | Regression suite for PDF imports — 28 checks against five real statements, listed in a gitignored `scripts/upload-cases.local.json` (shape: `upload-cases.example.json`) |
-| `verify-csv-import.mjs` | Regression suite for CSV import and export — 44 checks, runs in a demo account, no session needed |
+| `verify-csv-import.mjs` | Regression suite for CSV import and export — 48 checks, runs in a demo account, no session needed |
+| `checks/bank-statements.mjs` | Uploads made-up GCash, BPI and UnionBank PDFs in demo accounts, no session needed. `checks/samples/bank-statements.mjs <folder>` writes the PDFs to look at |
 | `migrate-to-spending-model.mjs` | One-off: `debit`→`wallet`, positive amounts, backfills `fingerprint` |
 | `rebuild-fingerprints.mjs` | Recomputes every fingerprint — run after changing `buildFingerprint()` |
 | `fix-duplicate-accounts.mjs` | Removes leftover duplicate login records and adds the unique index that blocks new ones — run once per database (`--db <name>`) |
@@ -156,10 +157,11 @@ When querying users outside the auth library, use `BetterAuthUser` (which wraps 
 | Value | Source |
 |-------|--------|
 | `credit_card` | Borrowed on a card |
+| `bank` | Deposit account (BPI, UnionBank), shown as "Bank account" |
 | `wallet` | E-money balance (Maya Wallet, GCash) |
 | `cash` | Physical cash |
 
-It is **not** a direction flag. The previous model stored `credit_card \| debit \| cash` and derived debit/credit from a sign flip in `signedFlow()`; that read a card bill payment as *income*. Both the flip and the `debit` value are gone — `debit` names the instrument (a debit card reaches a wallet or bank balance), not the source. A bank/savings statement (Maya Bank, BPI) is a fourth source and wants its own value rather than being folded into `wallet`.
+It is **not** a direction flag. The previous model stored `credit_card \| debit \| cash` and derived debit/credit from a sign flip in `signedFlow()`; that read a card bill payment as *income*. Both the flip and the `debit` value are gone — `debit` names the instrument (a debit card reaches a wallet or bank balance), not the source. `bank` comes from uploads and CSV files only: Add Manually and the AI assistant offer Wallet and Cash.
 
 **Bill payments and refunds are not imported.** `classifyRow()` in [src/services/pdf.service.ts](src/services/pdf.service.ts) drops them and returns them in `skipped` for the upload modal to show. Paying a card moves money between the user's own accounts: the purchase rows already recorded the spending, so importing the payment counts the same pesos twice — once at the swipe, again at settlement, usually in a different month. Any negative row on a card statement is treated the same way, whatever it calls itself.
 
@@ -188,6 +190,15 @@ Together these turned one wallet statement into more than double its real outgoi
 In the wallet format the sign *is* the classification: negative is outgoing (spending), positive is money received and gets skipped with reason `incoming`. Both parsers reconcile exactly against the statement's own totals — the card against its Purchases line, the wallet against Total outgoing. **Use those totals as the regression check** when touching either parser; `scripts/verify-upload-flow.mjs` asserts them for the statements listed in your local `upload-cases.local.json`.
 
 Statement furniture is skipped by `NOISE_LINE` before blocks are built. The section header (`Transactions`) and the billing-range line beneath it carry no amount, so without this they merge into the first transaction on **every page** — gluing `Transactions to` onto the merchant name and handing the row the range's start date. That filed a 25 Feb charge on 28 Jan.
+
+**GCash, BPI and UnionBank have their own reader**, [src/services/statements/](src/services/statements/), which the upload route tries before `parseTransactions()`. It reads by position on the page: the nearest Debit or Credit heading gives the direction, and the previous balance plus or minus the amount must equal the balance printed on the row.
+- It has no database, session or Next.js code, so other features can use it. `readBankStatement()` returns every row, money received too; `toUpload()` in `upload.ts` keeps the spending.
+- **A bank is recognised by its layout, never its name.** UnionBank's name is not in its text, and GCash statements name other banks.
+- A recognised file whose table cannot be read returns no rows. It must not fall back to `parseTransactions()`, which reads the running balance as the amount.
+- **A row that does not add up is marked, not dropped or corrected**, and so is one that may be a move between the user's own accounts. "Bills Payment" is spending here: the card rule that skips it is not applied.
+- **A row it cannot read makes the statement incomplete**, and the window says that one may be missing. Never skip such a line silently.
+- It stops with a message at 5,000 rows or 500 pages, because file size alone does not limit the work.
+- Real statements stay out of the repository. `scripts/checks/bank-statements.mjs` uses made-up PDFs with the same layout.
 
 ### CSV Import
 

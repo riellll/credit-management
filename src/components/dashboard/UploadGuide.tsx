@@ -21,7 +21,7 @@ const SECTIONS: { heading: string; points: { title: string; body: string }[] }[]
         body: "Locked statements can't be opened.",
       },
       {
-        title: "Works best with Maya credit card and Maya Wallet statements.",
+        title: "Works best with Maya credit card, Maya Wallet, GCash, BPI and UnionBank statements.",
         body: "Other banks may only partly read, so check the rows before saving.",
       },
     ],
@@ -31,7 +31,7 @@ const SECTIONS: { heading: string; points: { title: string; body: string }[] }[]
     points: [
       {
         title: "Columns: Date, Description, Amount, and optionally Spent From.",
-        body: "Amount is what you spent; Spent From is Credit Card, Wallet or Cash. Start from the template, or save a sheet from Excel or Google Sheets as .csv.",
+        body: "Amount is what you spent; Spent From is Credit Card, Bank account, Wallet or Cash. Start from the template, or save a sheet from Excel or Google Sheets as .csv.",
       },
       {
         title: "Export your data to see the format with your own rows.",

@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import DemoUploadNotice from "@/components/dashboard/DemoUploadNotice";
+import StatementCheck, { RowMarks } from "@/components/dashboard/StatementCheck";
 import UploadGuide from "@/components/dashboard/UploadGuide";
 import { STATEMENT_TYPES, statementTypeLabel, type StatementType } from "@/lib/transactions";
 import {
@@ -21,20 +22,7 @@ import {
 } from "@/lib/csv-import";
 import { cutText, MAX_IMPORT_ROWS, MAX_STATEMENT_NAME_LENGTH, rowProblems, type RowProblem } from "@/lib/import-rows";
 import { localToday } from "@/lib/utils";
-
-type ParsedTx = {
-  date?: string | null;
-  post?: string | null;
-  title: string;
-  amount?: number | null;
-};
-
-type SkippedRow = {
-  date: string | null;
-  title: string;
-  amount: number;
-  reason: "payment" | "refund" | "incoming";
-};
+import type { BalanceCheck, ParsedTransaction, SkippedRow } from "@/services/pdf.service";
 
 const SKIP_REASON: Record<SkippedRow["reason"], string> = {
   payment: "Paying a card bill moves money between your own accounts — the purchases already record the spending.",
@@ -51,8 +39,11 @@ function nameWithSource(name: string, source: StatementType): string {
   return cutText(name, MAX_STATEMENT_NAME_LENGTH - ending.length) + ending;
 }
 
+/** A row with what the statement reader noticed about it. */
+type MarkedRow = DraftRow & Pick<ParsedTransaction, "balanceMismatch" | "mayBeTransfer">;
+
 /** A review-table row. `id` keeps React keys stable when rows are deleted. */
-type ReviewRow = DraftRow & { id: number };
+type ReviewRow = MarkedRow & { id: number };
 
 // A CSV is read in the browser; past this it is not a statement anyone edits by hand.
 const MAX_CSV_BYTES = 5 * 1024 * 1024;
@@ -72,11 +63,13 @@ function fileKind(f: File): FileKind | null {
   return null;
 }
 
-function pdfToDraft(tx: ParsedTx): DraftRow {
+function pdfToDraft(tx: ParsedTransaction): MarkedRow {
   return {
     date: tx.date ?? "",
     title: tx.title,
     amount: tx.amount != null ? Math.abs(tx.amount).toFixed(2) : "",
+    balanceMismatch: tx.balanceMismatch,
+    mayBeTransfer: tx.mayBeTransfer,
     ...(tx.date ? {} : { note: "No date found on the statement for this row" }),
   };
 }
@@ -132,11 +125,12 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   const [statementName, setStatementName] = useState("");
   const [statementType, setStatementType] = useState<StatementType>("wallet");
   const [skipped, setSkipped] = useState<SkippedRow[]>([]);
+  const [balanceCheck, setBalanceCheck] = useState<BalanceCheck | null>(null);
   const [savedNote, setSavedNote] = useState("");
   const [csv, setCsv] = useState<CsvAnalysis | null>(null);
   const [editingColumns, setEditingColumns] = useState(false);
 
-  const withIds = (drafts: DraftRow[]): ReviewRow[] => drafts.map((r) => ({ ...r, id: nextId.current++ }));
+  const withIds = (drafts: MarkedRow[]): ReviewRow[] => drafts.map((r) => ({ ...r, id: nextId.current++ }));
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0] ?? null;
@@ -148,6 +142,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
     setKind(k);
     setRows([]);
     setSkipped([]);
+    setBalanceCheck(null);
     setCsv(null);
     setSavedNote("");
     setErrorMsg("");
@@ -209,9 +204,10 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
         const res = await fetch("/api/upload", { method: "POST", body: form });
         const json = await res.json();
         if (!res.ok) throw new Error(json.error ?? "Parse failed");
-        setRows(withIds(((json.transactions ?? []) as ParsedTx[]).map(pdfToDraft)));
+        setRows(withIds(((json.transactions ?? []) as ParsedTransaction[]).map(pdfToDraft)));
         setStatementType(json.statementType ?? "wallet");
         setSkipped(json.skipped ?? []);
+        setBalanceCheck(json.balanceCheck ?? null);
       }
       setState("parsed");
     } catch (err) {
@@ -221,8 +217,10 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   }
 
   function updateRow(id: number, patch: Partial<DraftRow>) {
-    // Once edited by hand, the "couldn't read" hint no longer describes the row.
-    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch, note: undefined } : r)));
+    // Once edited by hand, the "couldn't read" hint no longer describes the row,
+    // nor the balance mark its amount.
+    const cleared = { note: undefined, ...("amount" in patch ? { balanceMismatch: undefined } : {}) };
+    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch, ...cleared } : r)));
   }
 
   function removeRow(id: number) {
@@ -301,7 +299,11 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   const needsColumns = kind === "csv" && csv !== null && !hasRequiredColumns(csv.settings.columns);
   // A file with its own Spent From column (an export, say) gets a per-row picker.
   const perRowSource = kind === "csv" && csv?.settings.columns.source != null;
-  const gridColumns = perRowSource ? "128px 1fr 118px 92px 24px" : "136px 1fr 100px 24px";
+  // On a phone the description goes below the date and the amount.
+  const grid = `grid gap-2 px-3 grid-cols-[1fr_100px_24px] ${
+    perRowSource ? "sm:grid-cols-[128px_1fr_118px_92px_24px]" : "sm:grid-cols-[136px_1fr_100px_24px]"
+  }`;
+  const ownLineOnPhone = "max-sm:order-last max-sm:col-span-full";
   // A text-less or unrecognised file reads "successfully" into nothing.
   const foundNothing = state === "parsed" && !needsColumns && rows.length === 0 && skipped.length === 0;
   // Show the guide while choosing a file and whenever a file didn't work out;
@@ -376,8 +378,15 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
 
           {/* Drop zone */}
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => fileRef.current?.click()}
-            className="flex flex-col items-center justify-center cursor-pointer transition-all"
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" && e.key !== " ") return;
+              e.preventDefault(); // Space would scroll the window
+              fileRef.current?.click();
+            }}
+            className="flex flex-col items-center justify-center cursor-pointer transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#36B76B]"
             style={{
               border: `2px dashed ${file && kind ? "#36B76B" : "var(--border-base)"}`,
               borderRadius: "12px",
@@ -579,6 +588,15 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             </div>
           )}
 
+          {inReview && balanceCheck && balanceCheck.rows > 0 && (
+            <StatementCheck
+              check={balanceCheck}
+              marked={[...rows, ...skipped].filter((r) => r.balanceMismatch).length}
+              // Saved rows can no longer be removed here.
+              transfers={state === "saved" ? 0 : rows.filter((r) => r.mayBeTransfer).length}
+            />
+          )}
+
           {/* Rows that moved money but are not spending. Shown so a missing
               row never reads as a parser failure. */}
           {inReview && skipped.length > 0 && (
@@ -602,6 +620,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
               {skipped.map((row, i) => (
                 <p key={i} style={{ fontSize: "11.5px", color: "var(--text-medium)" }}>
                   {row.date ?? "—"} · {row.title} · ₱{row.amount.toLocaleString("en-PH", { minimumFractionDigits: 2 })} ({row.reason})
+                  {row.balanceMismatch && <strong style={{ fontWeight: 600 }}> · Does not match the printed balance</strong>}
                 </p>
               ))}
             </div>
@@ -638,9 +657,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                   }}
                 >
                   <div
-                    className="grid gap-2 px-3 py-2 sticky top-0"
+                    className={`${grid} py-2 sticky top-0`}
                     style={{
-                      gridTemplateColumns: gridColumns,
                       fontSize: "11px",
                       fontWeight: 600,
                       color: "var(--text-tertiary)",
@@ -650,8 +668,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                     }}
                   >
                     <span>Date</span>
-                    <span>Description</span>
-                    {perRowSource && <span>Spent From</span>}
+                    <span className="max-sm:hidden">Description</span>
+                    {perRowSource && <span className="max-sm:hidden">Spent From</span>}
                     <span style={{ textAlign: "right" }}>Amount (₱)</span>
                     <span />
                   </div>
@@ -663,7 +681,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                         key={row.id}
                         style={{ borderBottom: i < rows.length - 1 ? "1px solid var(--border-base)" : "none" }}
                       >
-                        <div className="grid gap-2 items-center px-3 py-1.5" style={{ gridTemplateColumns: gridColumns }}>
+                        <div className={`${grid} items-center py-1.5`}>
                           <input
                             id={`tx-date-${i}`}
                             type="date"
@@ -682,6 +700,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                             placeholder="Description"
                             aria-label={`Description for transaction ${i + 1}`}
                             aria-invalid={problems.includes("title")}
+                            className={ownLineOnPhone}
                             style={cellStyle(problems.includes("title"))}
                           />
                           {perRowSource && (
@@ -693,6 +712,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                               }
                               disabled={locked}
                               aria-label={`Spent from for transaction ${i + 1}`}
+                              className={ownLineOnPhone}
                               style={{ ...cellStyle(false), padding: "5px 4px" }}
                             >
                               <option value="">{statementTypeLabel(statementType)} (default)</option>
@@ -714,6 +734,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                             placeholder="0.00"
                             aria-label={`Amount for transaction ${i + 1}`}
                             aria-invalid={problems.includes("amount")}
+                            aria-describedby={row.balanceMismatch || row.mayBeTransfer ? `tx-marks-${row.id}` : undefined}
                             style={{ ...cellStyle(problems.includes("amount")), textAlign: "right" }}
                           />
                           {!locked ? (
@@ -735,6 +756,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                             {row.note}
                           </p>
                         )}
+                        <RowMarks id={`tx-marks-${row.id}`} balanceMismatch={row.balanceMismatch} mayBeTransfer={row.mayBeTransfer} />
                       </div>
                     );
                   })}
