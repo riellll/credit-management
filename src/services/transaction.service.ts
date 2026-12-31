@@ -1,7 +1,7 @@
 import { Types } from 'mongoose';
 import { createHash } from 'crypto';
 import connectDB from '@/lib/mongodb';
-import Transaction from '@/models/Transaction';
+import Transaction, { type ITransaction } from '@/models/Transaction';
 import type { StatementType } from '@/lib/transactions';
 
 export type ParsedTxInput = {
@@ -36,6 +36,23 @@ export type ImportResult = {
   /** Rows rejected because this user already holds an identical one. */
   duplicates: number;
 };
+
+/** How many transactions one account can hold. See transactionLimitFor(). */
+export type TransactionLimit = { max: number; isDemo: boolean };
+
+/** A save refused because the account would hold too many. None of it is kept. */
+export class TransactionLimitError extends Error {
+  constructor({ max, isDemo }: TransactionLimit, held: number) {
+    const [most, has] = [max, held].map((n) => n.toLocaleString('en-US'));
+    super(
+      `Not enough room: ${isDemo ? 'a demo' : 'an'} account can hold ${most} transactions, and you have ${has}. ` +
+        (isDemo
+          ? 'Delete some, import fewer, or sign in with Google for your own account.'
+          : 'Delete some to make room.')
+    );
+    this.name = 'TransactionLimitError';
+  }
+}
 
 const DUPLICATE_KEY = 11000;
 
@@ -80,6 +97,8 @@ export function withOccurrence<T>(rows: T[], key: (row: T) => string): { row: T;
   });
 }
 
+type NewTransaction = Omit<ITransaction, '_id' | 'createdAt'>;
+
 type BulkError = {
   insertedDocs?: { fingerprint: string }[];
   writeErrors?: { err?: { code?: number }; code?: number }[];
@@ -93,7 +112,7 @@ type BulkError = {
  * the batch are already held — important when a statement overlaps one that
  * was imported earlier.
  */
-async function insertSkippingDuplicates(docs: { fingerprint: string }[]): Promise<Set<string>> {
+async function insertSkippingDuplicates(docs: NewTransaction[]): Promise<Set<string>> {
   if (!docs.length) return new Set();
   try {
     const written = await Transaction.insertMany(docs, { ordered: false });
@@ -111,9 +130,59 @@ async function insertSkippingDuplicates(docs: { fingerprint: string }[]): Promis
   }
 }
 
+/**
+ * Inserts these new statements, unless the account would then hold more than
+ * its limit: that throws TransactionLimitError and keeps none of the rows.
+ * Returns the fingerprints written for each statement.
+ *
+ * Counting first is not enough, as saves sent together would all see the same
+ * free room. Each one therefore counts again after writing, and takes its own
+ * rows back if the total is too high. The last to finish sees the rows of all
+ * the others, so the account cannot stay above its limit. Two saves that would
+ * each fit alone may both be refused, which is the safe way to be wrong.
+ *
+ * The rows are also taken back when anything here fails, the second count
+ * included. Otherwise a failure would be a way past the limit.
+ */
+async function insertWithinLimit(
+  statements: NewTransaction[][],
+  userId: string,
+  limit: TransactionLimit
+): Promise<Set<string>[]> {
+  const docs = statements.flat();
+  const held = await Transaction.countDocuments({ user_id: userId });
+  if (held + docs.length > limit.max) {
+    // Rows the account already has take no room, so a full account can still
+    // import its own export.
+    const known = await Transaction.countDocuments({
+      user_id: userId,
+      fingerprint: { $in: docs.map((d) => d.fingerprint) },
+    });
+    const added = docs.length - known;
+    if (added > 0 && held + added > limit.max) throw new TransactionLimitError(limit, held);
+  }
+
+  try {
+    const written: Set<string>[] = [];
+    for (const statement of statements) written.push(await insertSkippingDuplicates(statement));
+
+    const added = written.reduce((n, { size }) => n + size, 0);
+    if (added > 0) {
+      const total = await Transaction.countDocuments({ user_id: userId });
+      if (total > limit.max) throw new TransactionLimitError(limit, total - added);
+    }
+    return written;
+  } catch (error) {
+    // Only this save's rows: its statement ids were made for it.
+    await Transaction.deleteMany({ user_id: userId, statement_id: { $in: docs.map((d) => d.statement_id) } });
+    throw error;
+  }
+}
+
 export async function createTransactions(
   txInputs: ParsedTxInput[],
   userId: string,
+  limit: TransactionLimit,
   statementName: string,
   statementType: StatementType = "wallet"
 ): Promise<ImportResult> {
@@ -142,7 +211,7 @@ export async function createTransactions(
     fingerprint: buildFingerprint(row.date, row.amount, statementType, occurrence),
   }));
 
-  const { size: inserted } = await insertSkippingDuplicates(docs);
+  const [{ size: inserted }] = await insertWithinLimit([docs], userId, limit);
 
   return {
     id: statementId.toString(),
@@ -172,7 +241,8 @@ export type ManualRowStatus = 'added' | 'duplicate';
 // which of several rows was rejected, so callers must not work it out themselves.
 export async function createManualTransactions(
   rows: ManualTxInput[],
-  userId: string
+  userId: string,
+  limit: TransactionLimit
 ): Promise<{ groups: ImportResult[]; rowStatuses: ManualRowStatus[] }> {
   await connectDB();
 
@@ -193,11 +263,9 @@ export async function createManualTransactions(
     groups.get(key)!.rows.push({ ...row, position });
   }
 
-  const results: ImportResult[] = [];
-  const rowStatuses: ManualRowStatus[] = [];
-
-  for (const group of groups.values()) {
-    const docs = withOccurrence(
+  const statements = [...groups.values()].map((group) => ({
+    group,
+    docs: withOccurrence(
       group.rows,
       (r) => `${r.date}|${Math.abs(r.amount).toFixed(2)}|${r.type}`
     ).map(({ row, occurrence }) => {
@@ -213,9 +281,16 @@ export async function createManualTransactions(
         statement_name: group.name,
         fingerprint: buildFingerprint(date, amount, row.type, occurrence),
       };
-    });
+    }),
+  }));
 
-    const written = await insertSkippingDuplicates(docs);
+  const writtenSets = await insertWithinLimit(statements.map(({ docs }) => docs), userId, limit);
+
+  const results: ImportResult[] = [];
+  const rowStatuses: ManualRowStatus[] = [];
+
+  for (const [n, { group, docs }] of statements.entries()) {
+    const written = writtenSets[n];
     docs.forEach((doc, i) => {
       rowStatuses[group.rows[i].position] = written.has(doc.fingerprint) ? 'added' : 'duplicate';
     });
