@@ -6,7 +6,7 @@ import { Check, TriangleAlert } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { MAX_TITLE_LENGTH } from "@/lib/import-rows";
-import { localToday, plural } from "@/lib/utils";
+import { localToday, OFFLINE_MESSAGE, plural } from "@/lib/utils";
 
 type TxType = "wallet" | "cash";
 
@@ -114,7 +114,8 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ transactions: payload }),
-      });
+      }).catch(() => null);
+      if (!res) throw new Error(OFFLINE_MESSAGE);
       // A host's own error page is not JSON.
       const json = await res.json().catch(() => null);
       if (!res.ok || !Array.isArray(json?.results)) throw new Error(json?.error ?? "Save failed");
@@ -284,7 +285,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
             never hides it. */}
         <div className={state === "error" || state === "done" ? "px-6 pt-2 pb-4 shrink-0" : undefined}>
           {state === "error" && (
-            <p style={{ fontSize: "13px", color: "#EF4444" }}>{errorMsg}</p>
+            <p role="alert" style={{ fontSize: "13px", color: "#EF4444" }}>{errorMsg}</p>
           )}
 
           {/* Always rendered: screen readers only announce text added to a

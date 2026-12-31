@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
-import { createManualTransactions, type ManualTxInput } from '@/services/transaction.service';
+import { createManualTransactions, SaveRefusedError, type ManualTxInput } from '@/services/transaction.service';
+import { transactionLimitFor } from '@/services/usage.service';
 import { rowProblems } from '@/lib/import-rows';
 
 // Manual entries are non-card spend only; credit_card comes from PDF uploads.
@@ -63,7 +64,8 @@ export async function POST(request: NextRequest) {
       rows.push({ date, description, amount, type });
     }
 
-    const { groups, rowStatuses } = await createManualTransactions(rows, authz.session.user.id);
+    const userId = authz.session.user.id;
+    const { groups, rowStatuses } = await createManualTransactions(rows, userId, await transactionLimitFor(userId));
 
     // One result per row, in the order sent. A row the user already has is not
     // an error, but the caller must not say it was added.
@@ -72,6 +74,9 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof SaveRefusedError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Error saving manual transactions:', error);
     return NextResponse.json({ error: 'Failed to save transactions' }, { status: 500 });
   }

@@ -1,8 +1,9 @@
 import { mongo } from 'mongoose';
 import connectDB from '@/lib/mongodb';
 import ChatUsage from '@/models/ChatUsage';
-import { isDemoUser } from '@/services/demo.service';
+import { getDemoState, isDemoUser } from '@/services/demo.service';
 import { getUserPlan } from '@/services/payment.service';
+import { accountGone, type TransactionLimit } from '@/services/transaction.service';
 import { CHAT_LIMITS, FREE_GLOBAL_USAGE_KEY, freeGlobalChatDailyCap, type PlanId } from '@/lib/plans';
 import { DEMO_GLOBAL_USAGE_KEY, demoGlobalChatDailyCap } from '@/lib/demo';
 
@@ -196,6 +197,23 @@ export async function consumeChatQuota(userId: string): Promise<QuotaResult> {
  */
 const UPLOADS_PER_DAY = 50;
 const DEMO_UPLOADS_PER_DAY = 10;
+
+/**
+ * Transactions one account can hold, Free and Pro alike, for the same reason.
+ * 20,000 is 300 a month for over five years. A demo account starts with about
+ * 100 and is deleted after a day or so.
+ *
+ * An account that is gone gets no limit at all: reading "not a demo account" as
+ * a real one would give a demo that ends during a save room for 20,000 rows.
+ */
+const MAX_TRANSACTIONS = 20_000;
+const DEMO_MAX_TRANSACTIONS = 1_000;
+
+export async function transactionLimitFor(userId: string): Promise<TransactionLimit> {
+  const { exists, isDemo } = await getDemoState(userId);
+  if (!exists) throw accountGone();
+  return { max: isDemo ? DEMO_MAX_TRANSACTIONS : MAX_TRANSACTIONS, isDemo };
+}
 
 export type UploadQuotaResult =
   | { allowed: true }
