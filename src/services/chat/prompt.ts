@@ -1,6 +1,14 @@
 import type { getTransactionsByUser } from '@/services/transaction.service';
+import { byteLength } from '@/lib/chat-limits';
 import { cutText, isValidTxDate } from '@/lib/import-rows';
-import { spendOf, spendByType, statementTypeLabel } from '@/lib/transactions';
+import {
+  monthNumber,
+  newestFirst,
+  spendOf,
+  spendByType,
+  statementTypeLabel,
+  type StatementType,
+} from '@/lib/transactions';
 import { plural } from '@/lib/utils';
 
 /**
@@ -66,14 +74,86 @@ export function promptToday(sent: unknown, now = new Date()): string {
   return Math.abs(Date.parse(sent) - Date.parse(utc)) <= DAY_MS ? sent : utc;
 }
 
-// Every message pays for the whole prompt, so the statement list has a fixed
-// limit. Names saved before they had one are cut here.
+// Every message pays for the whole prompt, so everything listed in it has a
+// fixed limit. Text is only cut here; what is stored keeps its full length.
 const MAX_LISTED_STATEMENTS = 50;
 const MAX_LISTED_NAME_LENGTH = 80;
+const MAX_LISTED_ROWS = 300;
+// In bytes, because some scripts cost the model several times more per character.
+const MAX_TRANSACTION_BYTES = 20_000; // the rows, and the totals when some are left out
+const MAX_LISTED_DESCRIPTION_LENGTH = 60;
+const MAX_MONTH_TOTALS = 24;
+const MAX_DESCRIPTION_TOTALS = 15;
 
-/** A statement's name on one line: line breaks and other control characters become a space. */
-const listedName = (name: string) =>
-  cutText(name.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' '), MAX_LISTED_NAME_LENGTH);
+/** Text on one line, cut to `max`: line breaks and other control characters become a space. */
+const oneLine = (text: string, max: number) => cutText(text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' '), max);
+
+type ListedTx = { date?: string | null; title: string; amount: number | null; type: StatementType };
+
+/** The first rows that fit in `maxBytes`, one line each. */
+function rowLines(rows: ListedTx[], maxBytes: number): string[] {
+  const lines: string[] = [];
+  let bytes = 0;
+  for (const t of rows.slice(0, MAX_LISTED_ROWS)) {
+    // Every row is spending. The only axis that varies is where it was spent
+    // from, so that is what each line carries.
+    const line = `${t.date ?? 'unknown'} | ${t.title} | ₱${spendOf(t.amount).toFixed(2)} | ${statementTypeLabel(t.type)}`;
+    bytes += byteLength(line) + 1; // and its line break
+    if (bytes > maxBytes) break;
+    lines.push(line);
+  }
+  return lines;
+}
+
+type Total = { label: string; spend: number; count: number };
+
+const totalLine = (t: Total) => `- ${t.label}: ₱${t.spend.toFixed(2)} (${plural(t.count, 'transaction')})`;
+
+function addTo<K>(totals: Map<K, Total>, key: K, label: string, amount: number | null) {
+  const total = totals.get(key) ?? { label, spend: 0, count: 0 };
+  total.spend += spendOf(amount);
+  total.count += 1;
+  totals.set(key, total);
+}
+
+/** Totals of all `rows`, for the questions a shortened list cannot answer. */
+function totalsSection(rows: ListedTx[]): string {
+  const byMonth = new Map<number, Total>();
+  const byDescription = new Map<string, Total>();
+  for (const t of rows) {
+    addTo(byMonth, monthNumber(t.date) ?? -1, t.date?.slice(0, 7) ?? 'Unknown date', t.amount);
+    addTo(byDescription, t.title.trim().toLowerCase(), t.title.trim(), t.amount);
+  }
+
+  const months = [...byMonth].sort(([a], [b]) => b - a).map(([, total]) => total);
+  const monthLines = months.slice(0, MAX_MONTH_TOTALS).map(totalLine);
+  const earlier = months.slice(MAX_MONTH_TOTALS);
+  if (earlier.length > 0) {
+    monthLines.push(
+      totalLine({
+        label: 'Earlier months',
+        spend: earlier.reduce((sum, m) => sum + m.spend, 0),
+        count: earlier.reduce((sum, m) => sum + m.count, 0),
+      })
+    );
+  }
+  const descriptionLines = [...byDescription.values()]
+    .sort((a, b) => b.spend - a.spend)
+    .slice(0, MAX_DESCRIPTION_TOTALS)
+    .map(totalLine);
+
+  return `## Totals of All Transactions
+Worked out from all ${rows.length} transactions, listed or not.
+
+Spent per month:
+${monthLines.join('\n')}
+
+The descriptions with the most spending. Capitals are ignored, and similar descriptions
+("Grab" and "Grab Ride") are counted separately:
+${descriptionLines.join('\n')}
+
+`;
+}
 
 /** `transactions` holds the newest statement first, as getTransactionsByUser() returns them. */
 export function buildSystemPrompt(
@@ -84,16 +164,38 @@ export function buildSystemPrompt(
   const totalSpend = allTxs.reduce((sum, t) => sum + spendOf(t.amount), 0);
   const bySource = spendByType(allTxs);
 
-  // Every row is spending. The only axis that varies is where it was spent
-  // from, so that is what each line carries.
-  const txLines = allTxs
-    .slice(0, 500) // cap at 500 rows to stay within context limits
-    .map((t) => `${t.date ?? 'unknown'} | ${t.title} | ₱${spendOf(t.amount).toFixed(2)} | ${statementTypeLabel(t.type)}`)
-    .join('\n');
+  const rows: ListedTx[] = allTxs.map((t) => ({ ...t, title: oneLine(t.title, MAX_LISTED_DESCRIPTION_LENGTH) }));
+  // When every row fits, they stay grouped by statement. Sorted by date, the
+  // statements mix, and Gemini added up a merchant's rows wrong more often.
+  let listed = rowLines(rows, MAX_TRANSACTION_BYTES);
+  let leftOutNote = '';
+  let totals = '';
+  // Only when rows are left out, so an ordinary account's prompt gets no longer.
+  if (listed.length < rows.length) {
+    const newest = newestFirst(rows);
+    totals = totalsSection(rows);
+    listed = rowLines(newest, MAX_TRANSACTION_BYTES - byteLength(totals));
+    const oldestDay = newest[listed.length - 1]?.date ?? 'unknown';
+    leftOutNote = `**This list is not complete.** It holds the newest ${listed.length} of ${newest.length} transactions, back to
+${oldestDay}. The other ${newest.length - listed.length} are left out, and you cannot see them.
+- For spending in a month or on a description, use "Totals of All Transactions" below, which
+  counts every one, instead of adding up these rows.
+- If a description has no total there, say that your answer covers only the newest ${listed.length}
+  transactions. If you find nothing, never say that the user has no such spending: say that it
+  may be among the ${newest.length - listed.length} older transactions you cannot see.
+- Before giving a shop's total, look in the rows for other descriptions of the same shop. If any
+  has no total there, name it, add what the rows show for it, and say the amount is not complete.
+- The rows of ${oldestDay} may be incomplete, as the list stops there. Whenever you give a figure
+  for that day, say that some of its transactions may be missing.
+- If the user asks for an older transaction, say that you cannot see it.
+
+`;
+  }
+  const txLines = listed.join('\n');
 
   const statementLines = transactions
     .slice(0, MAX_LISTED_STATEMENTS)
-    .map((s) => `- ${listedName(s.transaction_name)} (${s.type}, ${s.data.length} transactions)`);
+    .map((s) => `- ${oneLine(s.transaction_name, MAX_LISTED_NAME_LENGTH)} (${s.type}, ${s.data.length} transactions)`);
   const unlisted = transactions.length - statementLines.length;
   if (unlisted > 0) statementLines.push(`(${plural(unlisted, 'older statement')} not listed)`);
   const statementList = statementLines.join('\n');
@@ -123,9 +225,9 @@ SOURCE says where it was spent from: Credit Card (borrowed), Bank account, Walle
 balance) or Cash. If the user asks about income, savings or net flow, say plainly that Spendwise
 tracks spending only.
 
-${txLines || 'No transactions available yet.'}
+${leftOutNote}${txLines || 'No transactions available yet.'}
 
-## Adding transactions
+${totals}## Adding transactions
 If the user describes a purchase ("I spent ₱12 on coffee yesterday") or shares a photo of a
 receipt or statement, use the propose_transaction tool to suggest adding it. If the photo has
 multiple line items, call the tool once per NEW item — the user can confirm them individually

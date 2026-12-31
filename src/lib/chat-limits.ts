@@ -16,8 +16,11 @@ export const MAX_MESSAGE_CHARS = 4_000;
 /** Older turns beyond this are dropped, oldest first. */
 export const MAX_HISTORY_MESSAGES = 20;
 
-/** Text budget across every turn sent; older turns are dropped to fit. */
-export const MAX_HISTORY_CHARS = 40_000;
+/**
+ * Text budget across every turn sent; older turns are dropped to fit. In bytes,
+ * because some scripts cost the model several times more per character.
+ */
+export const MAX_HISTORY_BYTES = 20_000;
 
 /** The client attaches at most one receipt photo, to the message being sent. */
 export const MAX_IMAGES_PER_REQUEST = 1;
@@ -25,10 +28,22 @@ export const MAX_IMAGES_PER_REQUEST = 1;
 type Block = { type: string; text?: string };
 type Turn = { role: 'user' | 'assistant'; content: string | Block[] };
 
-/** Characters of text in a turn. Image blocks are limited by count, not here. */
+const encoder = new TextEncoder();
+
+/** The size of `text` in UTF-8, which is what the limits on a request count. */
+export function byteLength(text: string): number {
+  return encoder.encode(text).length;
+}
+
+/** The text of a turn. Image blocks are limited by count, not here. */
+function textOf(content: Turn['content']): string {
+  if (typeof content === 'string') return content;
+  return content.map((b) => (b.type === 'text' ? (b.text ?? '') : '')).join('');
+}
+
+/** Characters of text in a turn. */
 export function textLength(content: Turn['content']): number {
-  if (typeof content === 'string') return content.length;
-  return content.reduce((n, b) => n + (b.type === 'text' ? (b.text?.length ?? 0) : 0), 0);
+  return textOf(content).length;
 }
 
 /**
@@ -41,12 +56,12 @@ export function textLength(content: Turn['content']): number {
  */
 export function trimHistory<T extends Turn>(turns: T[]): T[] {
   const kept: T[] = [];
-  let chars = 0;
+  let bytes = 0;
   for (let i = turns.length - 1; i >= 0 && kept.length < MAX_HISTORY_MESSAGES; i--) {
-    const len = textLength(turns[i].content);
-    if (kept.length > 0 && chars + len > MAX_HISTORY_CHARS) break;
+    const size = byteLength(textOf(turns[i].content));
+    if (kept.length > 0 && bytes + size > MAX_HISTORY_BYTES) break;
     kept.unshift(turns[i]);
-    chars += len;
+    bytes += size;
   }
   while (kept.length > 1 && kept[0].role !== 'user') kept.shift();
   return kept;
