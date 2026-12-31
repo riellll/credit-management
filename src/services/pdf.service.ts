@@ -1,5 +1,5 @@
-import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import type { StatementType } from '@/lib/transactions';
+import { checkDeadline, MAX_PAGES, openPdf, readingDeadline, StatementTooLongError, type PdfPage } from '@/services/statements/layout';
 
 // Single source of truth for statement/source types lives in @/lib/transactions.
 export type { StatementType };
@@ -66,12 +66,13 @@ function normalizeAmount(raw: string): number | null {
 }
 
 function findAmountMatches(s: string): { raw: string; index: number }[] {
-  // Match optional "- " (space-separated sign) followed by the number
-  const re = /-\s?\(?\d{1,3}(?:[,\d]*\d)?(?:\.\d{2})\)?|-?\(?\d{1,3}(?:[,\d]*\d)?(?:\.\d{2})\)?/g;
+  // Match optional "- " (space-separated sign) followed by the number. The last
+  // part steps over digits that are not an amount.
+  const re = /((?:-\s?)?\(?\d(?:[,\d]*\d)?\.\d{2}\)?)|\d[,\d]*/g;
   const out: { raw: string; index: number }[] = [];
   let m;
   while ((m = re.exec(s)) !== null) {
-    out.push({ raw: m[0], index: m.index });
+    if (m[1]) out.push({ raw: m[1], index: m.index });
   }
   return out;
 }
@@ -211,6 +212,9 @@ function buildBlocksFromText(text: string): string[] {
   return blocks;
 }
 
+/** Far more dates than a row has, which is two. */
+const MAX_DATES_REMOVED = 1000;
+
 function parseBlocksToTransactions(
   blocks: string[],
   billingRange?: { start: Date; end: Date }
@@ -235,7 +239,7 @@ function parseBlocksToTransactions(
 
     let title = block;
     for (const a of amounts) title = title.replace(a.raw, ' ');
-    for (const d of dateTokens) title = title.replace(d, ' ');
+    for (const d of dateTokens.slice(0, MAX_DATES_REMOVED)) title = title.replace(d, ' ');
     title = title.replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
     title = title.replace(/^\-+\s*/, '').replace(/\s*\-+$/, '');
 
@@ -247,11 +251,57 @@ function parseBlocksToTransactions(
   return parsed;
 }
 
-export async function extractText(file: File): Promise<string> {
-  const arrayBuffer = await file.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-  const data = await pdfParse(buffer);
-  return data?.text ?? '';
+/** Far more than a real statement has, whose lines are under 100 characters. */
+const MAX_TEXT_LENGTH = 500_000;
+const MAX_LINE_LENGTH = 1000;
+
+/**
+ * The text of one page, joined exactly as pdf-parse does it by default, as the
+ * readers below depend on that. Throws once it is longer than `max`.
+ */
+async function pageText(page: PdfPage, max: number): Promise<string> {
+  const { items } = await page.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false });
+  let text = '';
+  let lastY: number | undefined;
+  for (const { str, transform } of items) {
+    text += !lastY || lastY === transform[5] ? str : `\n${str}`;
+    lastY = transform[5];
+    if (text.length > max) throw new StatementTooLongError();
+  }
+  if (text.split(/\r?\n/).some((line) => line.length > MAX_LINE_LENGTH)) {
+    throw new StatementTooLongError(
+      'This PDF has a line of text that is too long to read. Check that it is a bank statement, or import a CSV instead.'
+    );
+  }
+  return text;
+}
+
+/**
+ * Throws a StatementTooLongError when the PDF has more pages or text than any
+ * statement, or is not read by the deadline, rather than leave out a part of it.
+ */
+export async function extractText(file: File, deadline = readingDeadline()): Promise<string> {
+  let length = 0;
+  let tooLong: StatementTooLongError | null = null;
+  const { text, numpages } = await openPdf(new Uint8Array(await file.arrayBuffer()), {
+    max: MAX_PAGES,
+    pagerender: async (page) => {
+      // pdf-parse goes through every page, but these are no longer read.
+      if (tooLong) return '';
+      try {
+        checkDeadline(deadline);
+        const text = await pageText(page, MAX_TEXT_LENGTH - length);
+        length += text.length;
+        return text;
+      } catch (error) {
+        if (error instanceof StatementTooLongError) tooLong = error;
+        throw error;
+      }
+    },
+  });
+  if (tooLong) throw tooLong;
+  if (numpages > MAX_PAGES) throw new StatementTooLongError();
+  return text;
 }
 
 /**
@@ -321,12 +371,14 @@ function classifyRow(
  * not track.
  */
 const WALLET_DATE = new RegExp(`^\\d{1,2}\\s+(?:${MON})\\s+\\d{4}$`, 'i');
+// The lookbehinds in these patterns do not change what matches. They keep the
+// reading time in step with the length of the line.
 /** "PurchasedA1B2C3D4E5F6" — kind and reference ID run together. */
-const WALLET_KIND_REF = /^(.+?)\s*([0-9A-F]{8,})$/;
+const WALLET_KIND_REF = /^(.+?)(?<=\S)\s*(?<=^.|[^0-9A-F])([0-9A-F]{8,})$/;
 /** "-PHP 120.50PHP 980.25" — the transaction amount, then the running balance. */
 const WALLET_AMOUNTS = /^(-?)PHP\s?([\d,]+\.\d{2})PHP\s?[\d,]+\.\d{2}$/;
 /** "Pay with PayMaya Wallet Bills Pay10:31:06 AM" — detail then timestamp. */
-const WALLET_DETAIL = /^(.+?)\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)$/i;
+const WALLET_DETAIL = /^(.+?)(?<=\S)\s*\d{1,2}:\d{2}(?::\d{2})?\s*(?:AM|PM)$/i;
 
 /** True when the text carries the Maya wallet statement's column layout. */
 function looksLikeWalletStatement(text: string): boolean {

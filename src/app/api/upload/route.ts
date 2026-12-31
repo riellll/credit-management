@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { extractText, parseTransactions } from '@/services/pdf.service';
-import { readBankStatement, StatementTooLongError } from '@/services/statements';
+import { readBankStatement, readingDeadline, StatementTooLongError } from '@/services/statements';
 import { toUpload } from '@/services/statements/upload';
 import { consumeUploadQuota } from '@/services/usage.service';
 import { requireSession } from '@/lib/authz';
+
+// Seconds. A real statement takes about one.
+export const maxDuration = 30;
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -48,8 +51,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const text = await extractText(file);
-    const statement = await readBankStatement(new Uint8Array(await file.arrayBuffer()), text);
+    // One deadline, as some statements are read twice.
+    const deadline = readingDeadline();
+    const text = await extractText(file, deadline);
+    const statement = await readBankStatement(new Uint8Array(await file.arrayBuffer()), text, deadline);
     const { transactions, statementType, skipped, balanceCheck } = statement ? toUpload(statement) : parseTransactions(text);
 
     // The raw extracted text stays on the server: the client only needs the
