@@ -1,9 +1,9 @@
 // Local-only check for reading PDFs: a small one is read every time, one with
-// far more text or pages than a statement, or that takes too long, is refused with
-// a message, and the upload window explains an answer it cannot read and a lost
-// connection. The PDFs are made up, in memory. The reading code is also loaded
-// directly, which needs Node 22.18 or later. Runs in two throwaway demo accounts,
-// so it needs no seeded session, and deletes them at the end.
+// far more text or pages than a statement, or that takes too long, or with a page
+// that cannot be read, is refused with a message, and the upload window explains an
+// answer it cannot read and a lost connection. The PDFs are made up, in memory. The
+// reading code is also loaded directly, which needs Node 22.18 or later. Runs in two
+// throwaway demo accounts, so it needs no seeded session, and deletes them at the end.
 //
 //   node scripts/checks/pdf-limits.mjs [baseUrl]
 
@@ -24,20 +24,23 @@ const same = (name, got, want) => check(name, brief(got) === brief(want), `got $
 
 const TOO_LONG = "This statement is too long to read at once. Download it again for a shorter period.";
 const LINE_TOO_LONG = "This PDF has a line of text that is too long to read. Check that it is a bank statement, or import a CSV instead.";
+const unreadable = (page) =>
+  `Page ${page} of this PDF could not be read, so its transactions would be missing. Download the statement again, or import a CSV instead.`;
 const OFFLINE = "Could not connect. Check your internet connection and try again.";
 const GAVE_UP = "The server could not finish reading this file. Try a statement for a shorter period, or import a CSV instead.";
 const [MAX_PAGES, MAX_TEXT, MAX_LINE] = [500, 500_000, 1000];
 
-/** A PDF with these pages, each a list of lines. */
-function makePdf(pages) {
+/** A PDF with these pages, each a list of lines. The text of the pages in `cut` stops halfway, and cannot be read. */
+function makePdf(pages, cut = []) {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] >>`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
-  for (const lines of pages) {
+  for (const [i, lines] of pages.entries()) {
     const text = lines.map((line, i) => `BT /F1 8 Tf 40 ${780 - i * 12} Td (${line}) Tj ET`).join("\n");
-    const content = deflateSync(text).toString("latin1");
+    let content = deflateSync(text).toString("latin1");
+    if (cut.includes(i + 1)) content = content.slice(0, content.length / 2);
     objects.push(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${objects.length + 2} 0 R >>`,
       `<< /Length ${content.length} /Filter /FlateDecode >>\nstream\n${content}\nendstream`
@@ -50,6 +53,15 @@ function makePdf(pages) {
     return `${String(start).padStart(10, "0")} 00000 n \n`;
   });
   out += `xref\n0 ${at.length + 1}\n0000000000 65535 f \n${at.join("")}trailer\n<< /Size ${at.length + 1} /Root 1 0 R >>\nstartxref\n${out.length}\n%%EOF\n`;
+  return Buffer.from(out, "latin1");
+}
+
+/** The PDF without what describes these pages, so that they cannot be opened. The rest stays in its place. */
+function withoutPages(pdf, pages) {
+  let out = pdf.toString("latin1");
+  for (const page of pages) {
+    out = out.replace(new RegExp(`(\\n${2 + page * 2} 0 obj\\n)(<< /Type /Page .*)`), (_, start, body) => start + "null".padEnd(body.length));
+  }
   return Buffer.from(out, "latin1");
 }
 
@@ -75,6 +87,16 @@ const CARD_ROWS = {
   statementType: "credit_card",
   skipped: [{ date: "2026-07-13", title: "BILL PAYMENT", amount: 500, reason: "payment" }],
 };
+// Three pages with a purchase on each, and the ways to damage some of them.
+const THREE = [6, 7, 8].map((day) => [
+  "Running Balance", `${day} Jul 2026`, `PurchasedA1B2C3D4E5F${day}`, `-PHP ${day}0.00PHP 980.25`, `Sample Shop ${day}10:16:15 AM`,
+]);
+const THREE_ROWS = [6, 7, 8].map((day) => ({ date: `2026-07-0${day}`, post: null, title: `Purchased — Sample Shop ${day}`, amount: day * 10 }));
+const DAMAGE = {
+  "whose text cannot be read": (pages, damaged) => makePdf(pages, damaged),
+  "that cannot be opened": (pages, damaged) => withoutPages(makePdf(pages), damaged),
+};
+const blankPage = makePdf([THREE[0], [], THREE[1], THREE[2]]);
 const pageOf = (lines, length) => Array(lines).fill("a ".repeat(length / 2));
 const longPdf = (pages) => makePdf(Array(pages).fill(pageOf(50, 800)));
 const manyPages = makePdf(Array(MAX_PAGES + 1).fill(["a"]));
@@ -133,6 +155,33 @@ async function readingCode() {
   same("With time left, both readings of a PDF finish", [await outcome(bank), await second()], ["read", "read"]);
   same("Past the deadline, both are refused", [await result(read(bank, 0)), await second(0)], [TOO_LONG, TOO_LONG]);
 
+  // pdf.js also leaves the error of a page without a handler, which would end this script.
+  process.on("unhandledRejection", (error) => {
+    if (!/flate stream/.test(error?.message)) throw error;
+  });
+  same("Three good pages are read", parseTransactions(await read(makePdf(THREE))).transactions, THREE_ROWS);
+  same("A blank page is not an error", parseTransactions(await read(blankPage)).transactions, THREE_ROWS);
+  for (const [kind, damage] of Object.entries(DAMAGE)) {
+    for (const damaged of [[1], [2], [3], [2, 3]]) {
+      same(`A page ${kind} is refused: ${damaged.join(" and ")} of 3`, await outcome(damage(THREE, damaged)), unreadable(damaged[0]));
+    }
+    // The older messages win.
+    const older = [
+      await outcome(damage(Array(MAX_PAGES + 1).fill(["a"]), [1])),
+      await outcome(damage([pageOf(630, 800), ["a"]], [2])),
+      await result(read(damage(THREE, [3]), 0)),
+    ];
+    same(`With a page ${kind}, a PDF that is too long says so`, older, [TOO_LONG, TOO_LONG, TOO_LONG]);
+    same("and so does one with a line that is too long", await outcome(damage([["a".repeat(MAX_LINE + 1)], ["a"]], [2])), LINE_TOO_LONG);
+  }
+  // Not for a page that cannot be opened, as pdf.js then opens none after it.
+  same("A line that is too long, after a page that cannot be read, says so",
+    await outcome(makePdf([["a"], ["a".repeat(MAX_LINE + 1)]], [1])), LINE_TOO_LONG);
+  const [union, damagedUnion] = [makeSample("unionbank"), withoutPages(makeSample("unionbank"), [2])];
+  same("A bank statement with a damaged page is refused", await outcome(damagedUnion), unreadable(2));
+  same("and so is it by the reading of its table", await result(readBankStatement(new Uint8Array(damagedUnion), await read(union))), unreadable(2));
+  same("and when only that is asked for", await result(readBankStatement(new Uint8Array(damagedUnion))), unreadable(2));
+
   // `fill` repeats the lines up to the most text that is read.
   const nbsp = "\u00a0";
   const wallet = "Running Balance\n-PHP 1.00\n";
@@ -176,7 +225,7 @@ async function demoAccount() {
 }
 
 async function route() {
-  const { request } = await demoAccount();
+  const { request } = await demoAccount(); // allows 10 uploads a day, all used here
   async function send(buffer, name = "statement.pdf", mimeType = "application/pdf") {
     const response = await request.post(`${BASE}/api/upload`, { multipart: { file: { name, mimeType, buffer } } });
     return [response.status(), await response.json()];
@@ -186,6 +235,10 @@ async function route() {
   same("Upload: a small PDF is read correctly, out of 5 times",
     answers.filter((answer) => JSON.stringify(answer) === JSON.stringify([200, CARD_ROWS])).length, 5);
   same("Upload: a broken PDF", await send(Buffer.from("%PDF-1.4\nnot really a PDF")), [500, { error: "Failed to parse PDF" }]);
+  for (const [kind, damage] of Object.entries(DAMAGE)) {
+    same(`Upload: a page ${kind}`, await send(damage(THREE, [2])), [422, { error: unreadable(2) }]);
+  }
+  same("Upload: a bank statement with a damaged page", await send(withoutPages(makeSample("unionbank"), [2])), [422, { error: unreadable(2) }]);
   same("Upload: a text file", await send(Buffer.from("a"), "statement.txt", "text/plain"), [415, { error: "Only PDF files are supported" }]);
 }
 
@@ -204,6 +257,9 @@ async function uploadWindow() {
   same("Window: too much text", await upload(longPdf(50), TOO_LONG), [422, true]);
   same("Window: too many pages", await upload(manyPages, TOO_LONG), [422, true]);
   same("Window: a line that is too long", await upload(longLine, LINE_TOO_LONG), [422, true]);
+  same("Window: a blank page", await upload(blankPage, "3 transactions found"), [200, true]);
+  same("Window: a damaged page", await upload(makePdf(THREE, [2]), unreadable(2)), [422, true]);
+  same("and no rows to save", await modal.getByText(/transactions? found|^Save /).count(), 0);
   await page.route("**/api/upload", (r) => r.fulfill({ status: 504, contentType: "text/html", body: "<html><body>Gateway Timeout</body></html>" }));
   same("Window: an answer that is not from the app", await upload(CARD, GAVE_UP), [504, true]);
   await page.unroute("**/api/upload");
