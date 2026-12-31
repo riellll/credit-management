@@ -175,13 +175,18 @@ export function buildSystemPrompt(
     const newest = newestFirst(rows);
     totals = totalsSection(rows);
     listed = rowLines(newest, MAX_TRANSACTION_BYTES - byteLength(totals));
+    const oldestDay = newest[listed.length - 1]?.date ?? 'unknown';
     leftOutNote = `**This list is not complete.** It holds the newest ${listed.length} of ${newest.length} transactions, back to
-${newest[listed.length - 1]?.date ?? 'unknown'}. The other ${newest.length - listed.length} are left out, and you cannot see them.
+${oldestDay}. The other ${newest.length - listed.length} are left out, and you cannot see them.
 - For spending in a month or on a description, use "Totals of All Transactions" below, which
   counts every one, instead of adding up these rows.
 - If a description has no total there, say that your answer covers only the newest ${listed.length}
   transactions. If you find nothing, never say that the user has no such spending: say that it
   may be among the ${newest.length - listed.length} older transactions you cannot see.
+- Before giving a shop's total, look in the rows for other descriptions of the same shop. If any
+  has no total there, name it, add what the rows show for it, and say the amount is not complete.
+- The rows of ${oldestDay} may be incomplete, as the list stops there. Whenever you give a figure
+  for that day, say that some of its transactions may be missing.
 - If the user asks for an older transaction, say that you cannot see it.
 
 `;

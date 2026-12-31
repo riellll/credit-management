@@ -134,6 +134,11 @@ for (const [script, text] of Object.entries(SCRIPTS)) {
     same(`${label}: so do the 15 descriptions with the most spending`, got.slice(wantMonths.length).map((l) => l.toLowerCase()), lines(byName.slice(0, 15)));
   }
 
+  // The cut falls in the middle of a day here: two of its three rows are listed.
+  const midDay = read([statement(make(500, (i) => `Shop ${i}`).slice(1))]);
+  const oldest = midDay.listed.at(-1)?.[1];
+  check("The note names the oldest day listed, and says it may be incomplete", new RegExp(`back to\\s+${oldest}\\.[^]*rows of ${oldest} may be incomplete`).test(midDay.data), oldest);
+
   const short = read([statement(make(301, (i) => `Shop ${i}`))]);
   check("One row too many is enough to say so", /\b300 of 301\b/.test(short.data) && LEFT_OUT.test(short.data));
 }
