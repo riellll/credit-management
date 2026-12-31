@@ -284,7 +284,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
             never hides it. */}
         <div className={state === "error" || state === "done" ? "px-6 pt-2 pb-4 shrink-0" : undefined}>
           {state === "error" && (
-            <p style={{ fontSize: "13px", color: "#EF4444" }}>{errorMsg}</p>
+            <p role="alert" style={{ fontSize: "13px", color: "#EF4444" }}>{errorMsg}</p>
           )}
 
           {/* Always rendered: screen readers only announce text added to a
