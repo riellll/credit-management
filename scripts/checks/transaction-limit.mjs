@@ -1,7 +1,7 @@
 // Local-only check that an account stops at its limit of transactions: a save
 // that does not fit is refused whole, rows it already has take no room, deleting
 // makes room, saves sent together cannot pass the limit, and the message shows in
-// every window that adds transactions. And a save that is running when its demo
+// every window that adds transactions, as does the one for a lost connection. And a save that is running when its demo
 // account ends is refused, and leaves no rows behind, and only the app's own way of
 // ending a demo account works. Runs in throwaway demo accounts, so it needs no
 // seeded session, and deletes them at the end.
@@ -34,6 +34,7 @@ const number = (n) => n.toLocaleString("en-US");
 const full = (held) =>
   `Not enough room: a demo account can hold ${number(LIMIT)} transactions, and you have ${number(held)}. ` +
   `Delete some, ${held < LIMIT ? "add fewer, " : ""}or sign in with Google for your own account.`;
+const OFFLINE = "Could not connect. Check your internet connection and try again.";
 const refused = (held) => [409, { error: full(held) }];
 
 const browser = await chromium.launch();
@@ -285,6 +286,14 @@ async function windows() {
       await page.getByRole("button", { name }).first().click();
     };
     const message = (scope) => scope.getByText(full(LIMIT), { exact: true });
+    const cut = (route) => (route.request().method() === "POST" ? route.abort("internetdisconnected") : route.continue());
+    /** Presses the button without a connection. The caller then presses it again with one. */
+    const offline = async (name, scope, button) => {
+      await page.route("**/api/transactions**", cut);
+      await button.click();
+      await shows(`${name}, ${at}: a lost connection is explained`, scope.getByText(OFFLINE, { exact: true }));
+      await page.unroute("**/api/transactions**", cut);
+    };
 
     await tool(/upload pdf \/ csv/i);
     const upload = page.locator("div.fixed.inset-0.z-50");
@@ -293,6 +302,7 @@ async function windows() {
     await upload.getByRole("button", { name: "Read CSV" }).click();
     await upload.getByLabel("Description for transaction 1").fill("Taho with sago");
     const save = upload.getByRole("button", { name: /^Save \d+ transaction/ });
+    await offline("Upload window", upload, save);
     await save.click();
     await shows(`Upload window, ${at}: the message shows`, message(upload));
     same(`Upload window, ${at}: the rows stay, with what was typed`, await values(upload.getByLabel(/^Description for transaction/)), ["Taho with sago", "Jeepney fare"]);
@@ -305,6 +315,7 @@ async function windows() {
     await manual.getByPlaceholder("e.g. Groceries").fill("Taho");
     await manual.getByPlaceholder("0.00").fill("25");
     const add = manual.getByRole("button", { name: /^Save \d/ });
+    await offline("Add Manually", manual, add);
     await add.click();
     await shows(`Add Manually, ${at}: the message shows`, message(manual));
     same(`Add Manually, ${at}: and is announced to screen readers`, await manual.getByRole("alert").allInnerTexts(), [full(LIMIT)]);
@@ -321,10 +332,12 @@ async function windows() {
     const cards = panel.getByPlaceholder("Description", { exact: true });
     await cards.nth(1).waitFor();
     await page.waitForTimeout(900); // the chat scrolls to the cards
-    await panel.getByRole("button", { name: "Confirm", exact: true }).last().click();
+    const confirm = panel.getByRole("button", { name: "Confirm", exact: true }).last();
+    await offline("Assistant's card", panel, confirm);
+    await confirm.click();
     await shows(`Assistant's card, ${at}: the message shows`, message(panel));
     same(`Assistant's card, ${at}: the cards stay`, await values(cards), ["Coffee", "Lunch"]);
-    check(`Assistant's card, ${at}: it can be confirmed again`, await panel.getByRole("button", { name: "Confirm", exact: true }).last().isEnabled());
+    check(`Assistant's card, ${at}: it can be confirmed again`, await confirm.isEnabled());
     await shot("assistant");
     await context.close();
   }

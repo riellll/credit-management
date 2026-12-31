@@ -21,7 +21,7 @@ import {
   type DraftRow,
 } from "@/lib/csv-import";
 import { cutText, MAX_IMPORT_ROWS, MAX_STATEMENT_NAME_LENGTH, rowProblems, type RowProblem } from "@/lib/import-rows";
-import { localToday } from "@/lib/utils";
+import { localToday, OFFLINE_MESSAGE } from "@/lib/utils";
 import type { BalanceCheck, ParsedTransaction, SkippedRow } from "@/services/pdf.service";
 
 const SKIP_REASON: Record<SkippedRow["reason"], string> = {
@@ -202,7 +202,7 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
         const form = new FormData();
         form.append("file", file);
         const res = await fetch("/api/upload", { method: "POST", body: form }).catch(() => null);
-        if (!res) throw new Error("Could not connect. Check your internet connection and try again.");
+        if (!res) throw new Error(OFFLINE_MESSAGE);
         // Past its time limit the host answers for the app, and not in JSON.
         const json = await res.json().catch(() => null);
         if (!json) {
@@ -274,7 +274,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                 : statementName || undefined,
             statement_type: source,
           }),
-        });
+        }).catch(() => null);
+        if (!res) throw new Error(OFFLINE_MESSAGE);
         const json = await res.json();
         // Groups already sent are saved; retrying is safe because they come
         // back as duplicates.

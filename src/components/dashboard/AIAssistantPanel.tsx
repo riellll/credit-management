@@ -7,7 +7,7 @@ import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { useAIChat } from "./ai/AIChatContext";
 import { MAX_MESSAGE_CHARS } from "@/lib/chat-limits";
-import { localToday } from "@/lib/utils";
+import { localToday, OFFLINE_MESSAGE } from "@/lib/utils";
 
 type ChatContentBlock =
   | { type: "text"; text: string }
@@ -374,7 +374,8 @@ export default function AIAssistantPanel() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ transactions: toSave.map((t) => t.data) }),
-      });
+      }).catch(() => null);
+      if (!res) throw new Error(OFFLINE_MESSAGE);
       const data = await res.json().catch(() => null);
       if (!res.ok || !Array.isArray(data?.results)) throw new Error(data?.error || failed);
       const wasAdded = (n: number) => data.results[n]?.status === "added";
