@@ -202,7 +202,11 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
         const form = new FormData();
         form.append("file", file);
         const res = await fetch("/api/upload", { method: "POST", body: form });
-        const json = await res.json();
+        // Past its time limit the host answers for the app, and not in JSON.
+        const json = await res.json().catch(() => null);
+        if (!json) {
+          throw new Error("The server could not finish reading this file. Try a statement for a shorter period, or import a CSV instead.");
+        }
         if (!res.ok) throw new Error(json.error ?? "Parse failed");
         setRows(withIds(((json.transactions ?? []) as ParsedTransaction[]).map(pdfToDraft)));
         setStatementType(json.statementType ?? "wallet");
