@@ -1,15 +1,16 @@
 // Local-only check for reading PDFs: a small one is read every time, one with
-// far more text or pages than a statement is refused with a message, and the
-// upload window explains an answer it cannot read. The PDFs are made up here, in
-// memory. The reading code is also loaded directly, which needs Node 22.18 or
-// later. Runs in two throwaway demo accounts, so it needs no seeded session, and
-// deletes them at the end.
+// far more text or pages than a statement, or that takes too long, is refused with
+// a message, and the upload window explains an answer it cannot read and a lost
+// connection. The PDFs are made up, in memory. The reading code is also loaded
+// directly, which needs Node 22.18 or later. Runs in two throwaway demo accounts,
+// so it needs no seeded session, and deletes them at the end.
 //
 //   node scripts/checks/pdf-limits.mjs [baseUrl]
 
 import { registerHooks } from "node:module";
 import { deflateSync } from "node:zlib";
 import { chromium } from "playwright";
+import { makeSample } from "./samples/bank-statements.mjs";
 
 const BASE = process.argv[2] ?? "http://localhost:3000";
 
@@ -23,6 +24,7 @@ const same = (name, got, want) => check(name, brief(got) === brief(want), `got $
 
 const TOO_LONG = "This statement is too long to read at once. Download it again for a shorter period.";
 const LINE_TOO_LONG = "This PDF has a line of text that is too long to read. Check that it is a bank statement, or import a CSV instead.";
+const OFFLINE = "Could not connect. Check your internet connection and try again.";
 const GAVE_UP = "The server could not finish reading this file. Try a statement for a shorter period, or import a CSV instead.";
 const [MAX_PAGES, MAX_TEXT, MAX_LINE] = [500, 500_000, 1000];
 
@@ -80,17 +82,22 @@ const longLine = makePdf([["a".repeat(MAX_LINE + 1)]]);
 
 // ── The reading code by itself ──────────────────────────────────────────────
 async function readingCode() {
-  // `@/` is the app's own alias for src/, which Node does not know.
+  // `@/` is the app's own alias for src/, which Node does not know. Nor does it
+  // add the ".ts" that the app leaves out.
   const src = new URL("../../src/", import.meta.url);
   registerHooks({
     resolve(name, context, next) {
-      const found = next(name.startsWith("@/") ? new URL(`${name.slice(2)}.ts`, src).href : name, context);
+      const inApp = name.startsWith(".") && context.parentURL?.startsWith(src.href);
+      const file = name.startsWith("@/") ? new URL(`${name.slice(2)}.ts`, src) : inApp ? new URL(`${name}.ts`, context.parentURL) : null;
+      const found = next(file?.href ?? name, context);
       return found.url.startsWith(src.href) ? { ...found, format: "module-typescript" } : found;
     },
   });
   const { extractText, parseTransactions } = await import(new URL("services/pdf.service.ts", src).href);
-  const read = (pdf) => extractText(new File([pdf], "statement.pdf"));
-  const outcome = (pdf) => read(pdf).then(() => "read", (error) => error.message);
+  const { readBankStatement } = await import(new URL("services/statements/index.ts", src).href);
+  const read = (pdf, deadline) => extractText(new File([pdf], "statement.pdf"), deadline);
+  const result = (reading) => reading.then(() => "read", (error) => error.message);
+  const outcome = (pdf) => result(read(pdf));
   const timed = async (run) => {
     const start = performance.now();
     await run();
@@ -113,10 +120,18 @@ async function readingCode() {
 
   let messages = [];
   const [some, tenfold] = [longPdf(50), longPdf(500)];
-  const first = await timed(async () => messages.push(await outcome(some)));
-  const second = await timed(async () => messages.push(await outcome(tenfold)));
+  const short = await timed(async () => messages.push(await outcome(some)));
+  const long = await timed(async () => messages.push(await outcome(tenfold)));
   same("Too much text is refused", messages, [TOO_LONG, TOO_LONG]);
-  check("and the pages after it are not read", second < first * 3 + 300, `${first} ms, and ${second} ms with ten times the pages`);
+  check("and the pages after it are not read", long < short * 3 + 300, `${short} ms, and ${long} ms with ten times the pages`);
+
+  // A deadline that has passed, so that nothing has to wait for one. A bank
+  // statement is read a second time, by where its text is.
+  const bank = makeSample("gcash");
+  const bankText = await read(bank);
+  const second = (deadline) => result(readBankStatement(new Uint8Array(bank), bankText, deadline));
+  same("With time left, both readings of a PDF finish", [await outcome(bank), await second()], ["read", "read"]);
+  same("Past the deadline, both are refused", [await result(read(bank, 0)), await second(0)], [TOO_LONG, TOO_LONG]);
 
   // `fill` repeats the lines up to the most text that is read.
   const nbsp = "\u00a0";
@@ -178,12 +193,12 @@ async function uploadWindow() {
   const page = await demoAccount();
   const modal = page.locator("div.fixed.inset-0.z-50");
   await page.getByRole("button", { name: /upload pdf \/ csv/i }).click();
-  /** Uploads a PDF, and returns the status and whether the window shows the message. */
+  /** Uploads a PDF, and returns the status, if there was an answer, and whether the window shows the message. */
   async function upload(buffer, message) {
     await modal.locator('input[type="file"]').setInputFiles({ name: "statement.pdf", mimeType: "application/pdf", buffer });
-    const answered = page.waitForResponse((r) => r.url().endsWith("/api/upload"));
+    const sent = page.waitForRequest((r) => r.url().endsWith("/api/upload"));
     await modal.getByRole("button", { name: "Parse PDF" }).click();
-    const status = (await answered).status();
+    const status = (await (await sent).response())?.status() ?? null;
     return [status, await modal.getByText(message, { exact: true }).waitFor({ timeout: 8_000 }).then(() => true, () => false)];
   }
   same("Window: too much text", await upload(longPdf(50), TOO_LONG), [422, true]);
@@ -191,6 +206,9 @@ async function uploadWindow() {
   same("Window: a line that is too long", await upload(longLine, LINE_TOO_LONG), [422, true]);
   await page.route("**/api/upload", (r) => r.fulfill({ status: 504, contentType: "text/html", body: "<html><body>Gateway Timeout</body></html>" }));
   same("Window: an answer that is not from the app", await upload(CARD, GAVE_UP), [504, true]);
+  await page.unroute("**/api/upload");
+  await page.route("**/api/upload", (r) => r.abort("connectionreset"));
+  same("Window: a lost connection", await upload(CARD, OFFLINE), [null, true]);
 }
 
 try {
