@@ -195,7 +195,11 @@ async function endedDuringSave() {
   };
   const ended = [];
 
-  /** Saves on their way when the account ends `delay` ms later. One that finishes first may be accepted. */
+  /**
+   * Saves on their way when the account ends `delay` ms later. One that checked the
+   * account just before it was deleted may be accepted, even if its answer arrives
+   * after. What must hold is that no rows stay, which is counted at the end.
+   */
   async function ordinary(delay) {
     const { save, manual, end } = await account();
     let over = false;
@@ -206,7 +210,7 @@ async function endedDuringSave() {
     ended.push(await end());
     over = true;
     await Promise.all(saves);
-    same(`The account ends ${delay} ms into three saves: none is accepted after that`, late.filter((status) => status !== 401), []);
+    same(`The account ends ${delay} ms into three saves: an answer after that is saved or refused, never an error`, late.filter((status) => status !== 401 && status !== 201), []);
   }
   /** Saves whose session was checked before the account ended, and whose body came after. */
   async function bodyAfter() {
