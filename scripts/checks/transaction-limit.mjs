@@ -1,0 +1,248 @@
+// Local-only check that an account stops at its limit of transactions: a save
+// that does not fit is refused whole, rows it already has take no room, deleting
+// makes room, saves sent together cannot pass the limit, and the message shows in
+// every window that adds transactions. Runs in four throwaway demo accounts, so
+// it needs no seeded session, and deletes them at the end.
+//
+//   node scripts/checks/transaction-limit.mjs [baseUrl] [--shots <folder>]
+
+import { chromium } from "playwright";
+
+const args = process.argv.slice(2);
+const BASE = args.find((a) => a.startsWith("http")) ?? "http://localhost:3000";
+const shots = args.includes("--shots") ? args[args.indexOf("--shots") + 1] : null;
+const URL_API = `${BASE}/api/transactions`;
+const LIMIT = 1000;
+
+let failures = 0;
+function check(name, passed, detail = "") {
+  if (!passed) failures++;
+  console.log(`${passed ? "PASS" : "FAIL"}  ${name}${!passed && detail ? ` — ${detail}` : ""}`);
+}
+const brief = (value) => (JSON.stringify(value) ?? "undefined").slice(0, 300);
+const same = (name, got, want) => check(name, JSON.stringify(got) === JSON.stringify(want), `got ${brief(got)}, expected ${brief(want)}`);
+
+const number = (n) => n.toLocaleString("en-US");
+const full = (held) =>
+  `Not enough room: a demo account can hold ${number(LIMIT)} transactions, and you have ${number(held)}. ` +
+  "Delete some, import fewer, or sign in with Google for your own account.";
+const refused = (held) => [409, { error: full(held) }];
+
+const browser = await chromium.launch();
+const accounts = [];
+const pageErrors = [];
+
+/** A demo account, and what it can do through the app's own routes. */
+async function demoAccount() {
+  const context = await browser.newContext({ extraHTTPHeaders: { origin: BASE } });
+  const { request } = context;
+  const signIn = await request.post(`${BASE}/api/auth/sign-in/anonymous`, { data: {} });
+  if (!signIn.ok()) throw new Error(`no demo account: ${signIn.status()}`);
+  accounts.push(request);
+  const send = async (url, data) => {
+    const response = await request.post(url, { data, timeout: 60_000 });
+    return [response.status(), await response.json()];
+  };
+  const statements = async () => (await (await request.get(URL_API)).json()).transactions;
+  /** Every stored row, in an order that does not depend on the answer's. */
+  const stored = async () => (await statements()).flatMap((s) => s.data).map((t) => [t._id, t.date, t.amount, t.title].join("|")).sort();
+  return {
+    state: () => context.storageState(),
+    save: (transactions) => send(URL_API, { transactions, transaction_name: "Check", statement_type: "cash" }),
+    manual: (transactions) => send(`${URL_API}/manual`, { transactions }),
+    statements,
+    stored,
+    remove: (id) => request.delete(URL_API, { data: { type: "statement", statement_id: id } }),
+  };
+}
+
+let next = 0;
+/** `n` rows that no other call returns, as each one has an amount of its own. */
+const newRows = (n) => Array.from({ length: n }, () => ({ date: "2024-02-01", title: "Taho", amount: ++next }));
+/** The same for the manual route, on two dates, which it saves as two statements. */
+const newManual = (n) => newRows(n).map(({ amount }, i) => ({ date: `2024-03-0${1 + (i % 2)}`, description: "Taho", amount, type: "cash" }));
+const counts = ([status, body]) => [status, body.transaction?.inserted, body.transaction?.duplicates];
+
+// ── One save at a time ──────────────────────────────────────────────────────
+async function oneAtATime() {
+  const account = await demoAccount();
+  const start = (await account.stored()).length;
+  const first = newRows(LIMIT - 10 - start);
+  same("A save that fits is accepted", counts(await account.save(first)), [201, first.length, 0]);
+
+  const before = await account.stored();
+  const [imported, byHand] = await Promise.all([account.save(newRows(20)), account.manual(newManual(20))]);
+  same("At 990, 20 more are refused", imported, refused(990));
+  same("and by hand", byHand, refused(990));
+  same("and none of them is kept", await account.stored(), before);
+  const last = newRows(10);
+  same("10 more are saved, up to exactly the limit", counts(await account.save(last)), [201, 10, 0]);
+
+  const atLimit = await account.stored();
+  same("The account holds 1,000", atLimit.length, LIMIT);
+  // Together, to save time: none of these should change anything.
+  const own = first.slice(0, 500);
+  const [one, oneByHand, again, againAndOne, [status, body]] = await Promise.all([
+    account.save(newRows(1)),
+    account.manual(newManual(1)),
+    account.save(own),
+    account.save([...own, ...newRows(1)]),
+    account.manual([{ ...own[0], description: "Taho", type: "cash" }]),
+  ]);
+  same("At the limit, one more is refused", one, refused(LIMIT));
+  same("and by hand", oneByHand, refused(LIMIT));
+  same("500 rows it already has are accepted as duplicates", counts(again), [201, 0, 500]);
+  same("The same 500 and a new one are refused", againAndOne, refused(LIMIT));
+  same("By hand, a row it already has is a duplicate too", [status, body.results], [201, [{ status: "duplicate" }]]);
+  same("The stored rows are unchanged by all of these", await account.stored(), atLimit);
+
+  const statement = (await account.statements()).find((s) => s.data.length === first.length);
+  await account.remove(statement.id);
+  same("After deleting a statement, as many new rows fit", counts(await account.save(newRows(first.length))), [201, first.length, 0]);
+  same("and one more does not", await account.save(newRows(1)), refused(LIMIT));
+}
+
+// ── Saves sent together ─────────────────────────────────────────────────────
+/** An empty account, and a way to send it several saves at once. */
+async function emptyAccount() {
+  const account = await demoAccount();
+  const amounts = async () => (await account.stored()).map((row) => Number(row.split("|")[2])).sort((a, b) => a - b);
+  const empty = async () => { await Promise.all((await account.statements()).map((s) => account.remove(s.id))); };
+
+  await empty();
+
+  /** Sends all of these at once. The rows kept must be those of the saves that were accepted. */
+  async function round(name, send, saves, already = []) {
+    const answers = await Promise.all(saves.map(send));
+    const accepted = saves.filter((_, i) => answers[i][0] === 201);
+    const kept = await amounts();
+    const others = answers.map(([status]) => status).filter((status) => status !== 201 && status !== 409);
+    same(`${name}: each is accepted or refused`, others, []);
+    check(`${name}: the account stays within the limit`, kept.length <= LIMIT, `${kept.length} rows, ${accepted.length} accepted`);
+    same(`${name}: exactly the rows of the accepted saves are kept`, kept, [...already, ...accepted.flat()].map((t) => t.amount).sort((a, b) => a - b));
+  }
+  return { account, empty, round };
+}
+const eight = (make) => Array.from({ length: 8 }, make);
+
+async function importsTogether() {
+  const { account, empty, round } = await emptyAccount();
+  for (let n = 1; n <= 3; n++) {
+    await round(`8 imports of 400 together, round ${n}`, account.save, eight(() => newRows(400)));
+    await empty();
+  }
+}
+
+async function manualTogether() {
+  const { account, round } = await emptyAccount();
+  const already = newRows(750);
+  await account.save(already);
+  for (let n = 1; n <= 3; n++) {
+    await round(`8 manual saves of 100 together, round ${n}`, account.manual, eight(() => newManual(100)), already);
+    const manual = (await account.statements()).filter((s) => s.transaction_name.startsWith("Manual"));
+    await Promise.all(manual.map((s) => account.remove(s.id)));
+  }
+}
+
+// ── What the user sees ──────────────────────────────────────────────────────
+/** Whether all of the message is on the screen, with nothing over it or cutting it off. */
+async function shows(name, message) {
+  const seen = await message.waitFor({ timeout: 15_000 }).then(() => true, () => false);
+  if (!seen) return check(name, false, "the message did not appear");
+  await message.page().waitForTimeout(900); // the chat may still be scrolling to it
+  const problem = await message.evaluate((el) => {
+    const { left, right, top, bottom } = el.getBoundingClientRect();
+    if (left < 0 || top < 0 || right > innerWidth || bottom > innerHeight) return `outside the screen: ${[left, top, right, bottom]}`;
+    if (el.scrollWidth > el.clientWidth) return "cut off";
+    const points = [[left + 2, top + 3], [left + 2, bottom - 3], [(left + right) / 2, (top + bottom) / 2]];
+    return points.every(([x, y]) => el.contains(document.elementFromPoint(x, y))) ? null : "covered";
+  });
+  check(name, !problem, problem);
+}
+
+async function windows() {
+  const account = await demoAccount();
+  await account.save(newRows(LIMIT - (await account.stored()).length));
+  const before = await account.stored();
+  const state = await account.state();
+
+  async function look(width, theme) {
+    const at = `${width}px, ${theme}`;
+    const context = await browser.newContext({ viewport: { width, height: width < 1000 ? 812 : 900 }, storageState: state, colorScheme: theme });
+    const page = await context.newPage();
+    page.setDefaultTimeout(30_000); // generous, as the other checks may be running too
+    page.on("pageerror", (e) => pageErrors.push(String(e)));
+    await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
+    const proposals = [["2024-05-01", "Coffee", 50], ["2024-05-02", "Lunch", 120]].map(([date, description, amount]) => ({ date, description, amount, type: "cash" }));
+    await page.route("**/api/chat", (route) => route.request().method() === "GET"
+      ? route.fulfill({ json: { provider: "claude" } })
+      : route.fulfill({ contentType: "application/x-ndjson", body: proposals.map((proposal) => `${JSON.stringify({ type: "proposal", proposal })}\n`).join("") }));
+    await page.goto(BASE, { waitUntil: "domcontentloaded" });
+    await page.getByText("Most Recent Transactions").waitFor();
+    const shot = (name) => shots && page.screenshot({ path: `${shots}/${name}-${width}-${theme}.png` });
+    const values = (inputs) => inputs.evaluateAll((els) => els.map((el) => el.value));
+    const tool = async (name) => {
+      if (width < 1024) await page.getByRole("button", { name: "Open menu" }).click();
+      await page.getByRole("button", { name }).first().click();
+    };
+    const message = (scope) => scope.getByText(full(LIMIT), { exact: true });
+
+    await tool(/upload pdf \/ csv/i);
+    const upload = page.locator("div.fixed.inset-0.z-50");
+    const csv = "Date,Description,Amount\n2024-04-01,Taho,25\n2024-04-02,Jeepney fare,13\n";
+    await upload.locator('input[type="file"]').setInputFiles({ name: "april.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await upload.getByRole("button", { name: "Read CSV" }).click();
+    await upload.getByLabel("Description for transaction 1").fill("Taho with sago");
+    const save = upload.getByRole("button", { name: /^Save \d+ transaction/ });
+    await save.click();
+    await shows(`Upload window, ${at}: the message shows`, message(upload));
+    same(`Upload window, ${at}: the rows stay, with what was typed`, await values(upload.getByLabel(/^Description for transaction/)), ["Taho with sago", "Jeepney fare"]);
+    check(`Upload window, ${at}: they can be saved again`, await save.isEnabled());
+    await shot("upload");
+    await upload.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await tool("Add Manually");
+    const manual = page.locator("div.fixed").filter({ hasText: "Add Transactions Manually" }).last();
+    await manual.getByPlaceholder("e.g. Groceries").fill("Taho");
+    await manual.getByPlaceholder("0.00").fill("25");
+    const add = manual.getByRole("button", { name: /^Save \d/ });
+    await add.click();
+    await shows(`Add Manually, ${at}: the message shows`, message(manual));
+    same(`Add Manually, ${at}: the row stays`, [await values(manual.getByPlaceholder("e.g. Groceries")), await values(manual.getByPlaceholder("0.00"))], [["Taho"], ["25"]]);
+    check(`Add Manually, ${at}: it can be saved again`, await add.isEnabled());
+    await shot("manual");
+    await manual.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    // By keyboard: the development build floats a badge of its own over this button.
+    await page.getByRole("button", { name: "Open AI assistant" }).press("Enter");
+    const panel = page.locator("aside").filter({ has: page.getByRole("button", { name: "Close assistant" }) });
+    await panel.getByPlaceholder(/^Ask about your transactions/).fill("Please add these");
+    await page.keyboard.press("Enter");
+    const cards = panel.getByPlaceholder("Description", { exact: true });
+    await cards.nth(1).waitFor();
+    await page.waitForTimeout(900); // the chat scrolls to the cards
+    await panel.getByRole("button", { name: "Confirm", exact: true }).last().click();
+    await shows(`Assistant's card, ${at}: the message shows`, message(panel));
+    same(`Assistant's card, ${at}: the cards stay`, await values(cards), ["Coffee", "Lunch"]);
+    check(`Assistant's card, ${at}: it can be confirmed again`, await panel.getByRole("button", { name: "Confirm", exact: true }).last().isEnabled());
+    await shot("assistant");
+    await context.close();
+  }
+  const looks = [[1280, "light"], [1280, "dark"], [375, "light"], [375, "dark"]];
+  await Promise.all(looks.map(([width, theme]) => look(width, theme).catch((e) =>
+    check(`Windows at ${width}px, ${theme}: ran to the end`, false, String(e?.message ?? e).split("\n")[0]))));
+  same("Windows: nothing was stored", await account.stored(), before);
+}
+
+try {
+  const part = (name, run) => run().catch((e) => check(`${name}: ran to the end`, false, String(e?.message ?? e).split("\n")[0]));
+  await Promise.all([part("One at a time", oneAtATime), part("Imports together", importsTogether), part("Manual saves together", manualTogether), part("Windows", windows)]);
+  same("No page errors", pageErrors, []);
+} finally {
+  const removed = await Promise.all(accounts.map((request) => request.post(`${BASE}/api/demo/exit`).then((r) => r.ok(), () => false)));
+  check("The demo accounts are deleted", removed.length === 4 && removed.every(Boolean));
+  await browser.close();
+}
+
+console.log(failures ? `\n${failures} failed` : "\nAll passed");
+process.exit(failures ? 1 : 0);
