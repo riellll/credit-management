@@ -201,7 +201,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
       } else {
         const form = new FormData();
         form.append("file", file);
-        const res = await fetch("/api/upload", { method: "POST", body: form });
+        const res = await fetch("/api/upload", { method: "POST", body: form }).catch(() => null);
+        if (!res) throw new Error("Could not connect. Check your internet connection and try again.");
         // Past its time limit the host answers for the app, and not in JSON.
         const json = await res.json().catch(() => null);
         if (!json) {
@@ -797,76 +798,78 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             )}
           </div>
 
-          <button
-            onClick={onClose}
-            style={{
-              padding: "8px 18px",
-              fontSize: "13px",
-              fontWeight: 500,
-              color: "var(--text-secondary)",
-              background: "none",
-              border: "1px solid var(--border-base)",
-              borderRadius: "8px",
-              cursor: "pointer",
-            }}
-          >
-            {state === "saved" ? "Close" : "Cancel"}
-          </button>
-
-          {!inReview && (
+          <div className="flex items-center gap-3 ml-auto">
             <button
-              onClick={handleParse}
-              disabled={!file || !kind || isLoading}
+              onClick={onClose}
               style={{
                 padding: "8px 18px",
                 fontSize: "13px",
                 fontWeight: 500,
-                color: "#FFFFFF",
-                backgroundColor: !file || !kind || isLoading ? "#9CA3AF" : "#36B76B",
-                border: "none",
+                color: "var(--text-secondary)",
+                background: "none",
+                border: "1px solid var(--border-base)",
                 borderRadius: "8px",
-                cursor: !file || !kind || isLoading ? "not-allowed" : "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
+                cursor: "pointer",
               }}
             >
-              {state === "uploading" ? (
-                <>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ animation: "spin 1s linear infinite" }}>
-                    <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
-                  </svg>
-                  {kind === "csv" ? "Reading…" : "Parsing…"}
-                </>
-              ) : kind === "csv" ? "Read CSV" : kind === "pdf" ? "Parse PDF" : "Read file"}
+              {state === "saved" ? "Close" : "Cancel"}
             </button>
-          )}
 
-          {(state === "parsed" || state === "saving") && (
-            <button
-              onClick={handleSave}
-              disabled={isLoading || rows.length === 0 || invalidCount > 0}
-              style={{
-                padding: "8px 18px",
-                fontSize: "13px",
-                fontWeight: 500,
-                color: "#FFFFFF",
-                backgroundColor: isLoading || rows.length === 0 || invalidCount > 0 ? "#9CA3AF" : "#36B76B",
-                border: "none",
-                borderRadius: "8px",
-                cursor: isLoading || rows.length === 0 || invalidCount > 0 ? "not-allowed" : "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: "6px",
-              }}
-            >
-              {state === "saving"
-                ? "Saving…"
-                : invalidCount > 0
-                  ? `Fix ${invalidCount} row${invalidCount !== 1 ? "s" : ""} to save`
-                  : `Save ${rows.length} transaction${rows.length !== 1 ? "s" : ""}`}
-            </button>
-          )}
+            {!inReview && (
+              <button
+                onClick={handleParse}
+                disabled={!file || !kind || isLoading}
+                style={{
+                  padding: "8px 18px",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  color: "#FFFFFF",
+                  backgroundColor: !file || !kind || isLoading ? "#9CA3AF" : "#36B76B",
+                  border: "none",
+                  borderRadius: "8px",
+                  cursor: !file || !kind || isLoading ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                }}
+              >
+                {state === "uploading" ? (
+                  <>
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ animation: "spin 1s linear infinite" }}>
+                      <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+                    </svg>
+                    {kind === "csv" ? "Reading…" : "Parsing…"}
+                  </>
+                ) : kind === "csv" ? "Read CSV" : kind === "pdf" ? "Parse PDF" : "Read file"}
+              </button>
+            )}
+
+            {(state === "parsed" || state === "saving") && (
+              <button
+                onClick={handleSave}
+                disabled={isLoading || rows.length === 0 || invalidCount > 0}
+                style={{
+                  padding: "8px 18px",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  color: "#FFFFFF",
+                  backgroundColor: isLoading || rows.length === 0 || invalidCount > 0 ? "#9CA3AF" : "#36B76B",
+                  border: "none",
+                  borderRadius: "8px",
+                  cursor: isLoading || rows.length === 0 || invalidCount > 0 ? "not-allowed" : "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                }}
+              >
+                {state === "saving"
+                  ? "Saving…"
+                  : invalidCount > 0
+                    ? `Fix ${invalidCount} row${invalidCount !== 1 ? "s" : ""} to save`
+                    : `Save ${rows.length} transaction${rows.length !== 1 ? "s" : ""}`}
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
