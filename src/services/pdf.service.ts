@@ -1,5 +1,5 @@
 import type { StatementType } from '@/lib/transactions';
-import { MAX_PAGES, openPdf, StatementTooLongError, type PdfPage } from '@/services/statements/layout';
+import { checkDeadline, MAX_PAGES, openPdf, readingDeadline, StatementTooLongError, type PdfPage } from '@/services/statements/layout';
 
 // Single source of truth for statement/source types lives in @/lib/transactions.
 export type { StatementType };
@@ -278,9 +278,9 @@ async function pageText(page: PdfPage, max: number): Promise<string> {
 
 /**
  * Throws a StatementTooLongError when the PDF has more pages or text than any
- * statement, rather than leave out a part of it.
+ * statement, or is not read by the deadline, rather than leave out a part of it.
  */
-export async function extractText(file: File): Promise<string> {
+export async function extractText(file: File, deadline = readingDeadline()): Promise<string> {
   let length = 0;
   let tooLong: StatementTooLongError | null = null;
   const { text, numpages } = await openPdf(new Uint8Array(await file.arrayBuffer()), {
@@ -289,6 +289,7 @@ export async function extractText(file: File): Promise<string> {
       // pdf-parse goes through every page, but these are no longer read.
       if (tooLong) return '';
       try {
+        checkDeadline(deadline);
         const text = await pageText(page, MAX_TEXT_LENGTH - length);
         length += text.length;
         return text;

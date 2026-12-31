@@ -30,11 +30,25 @@ const AMOUNT = /^(?:PHP)?(?:\d{1,12}|\d{1,3}(?:,\d{3}){1,3})\.\d{2}$/;
 /** Far more than a real statement has. File size alone does not limit it. */
 export const MAX_PAGES = 500;
 
+/** Milliseconds for all the reading of one PDF. A real statement takes about a second. */
+const MAX_READING_TIME = 10_000;
+
+/**
+ * When the reading of a PDF has to be done, on the clock of performance.now().
+ * Readings of the same file share one, and it is compared before each page.
+ */
+export const readingDeadline = () => performance.now() + MAX_READING_TIME;
+
 /** Its message is for the user. */
 export class StatementTooLongError extends Error {
   constructor(message = 'This statement is too long to read at once. Download it again for a shorter period.') {
     super(message);
   }
+}
+
+/** Call it before reading a page. */
+export function checkDeadline(deadline: number) {
+  if (performance.now() > deadline) throw new StatementTooLongError();
 }
 
 export const compact = (text: string) => text.replace(/\s+/g, '');
@@ -53,7 +67,7 @@ export async function openPdf(bytes: Uint8Array, options: PdfOptions = {}): Prom
 }
 
 /** Hands over the lines of each page in turn, top to bottom, until `onPage` throws. */
-export async function readPages(bytes: Uint8Array, onPage: (lines: Line[]) => void): Promise<void> {
+export async function readPages(bytes: Uint8Array, onPage: (lines: Line[]) => void, deadline = readingDeadline()): Promise<void> {
   let read = 0;
   let failure: unknown = null;
   const { numpages } = await openPdf(bytes, {
@@ -61,6 +75,7 @@ export async function readPages(bytes: Uint8Array, onPage: (lines: Line[]) => vo
     pagerender: async (page) => {
       if (failure) return '';
       try {
+        checkDeadline(deadline);
         const { items } = await page.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: true });
         onPage(toLines(items));
         read++;

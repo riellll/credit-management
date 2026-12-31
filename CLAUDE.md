@@ -175,7 +175,7 @@ Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
 
 **PDF uploads are limited per account per day** by `consumeUploadQuota()` in [src/services/usage.service.ts](src/services/usage.service.ts): 50 for Free and Pro, 10 for demo accounts, reset at midnight UTC. It runs before the body is read, and failed uploads count too, so a loop of broken files is not free. The count is a `ChatUsage` row with the period `upload-day:YYYY-MM-DD`, separate from the AI message counts. CSV import never reaches this route.
 
-**A PDF with more than 500 pages, 500,000 characters, or 1,000 on one line is refused with a 422**, never cut short, as that would leave out spending without a word. `extractText()` counts while it reads, and opens the file with `openPdf()` in [layout.ts](src/services/statements/layout.ts): calling pdf-parse directly with a Buffer misreads small files. `scripts/checks/pdf-limits.mjs` covers this.
+**A PDF with more than 500 pages, 500,000 characters, or 1,000 on one line, or that takes over 10 seconds to read, is refused with a 422**, never cut short, as that would leave out spending without a word. `extractText()` counts while it reads, and opens the file with `openPdf()` in [layout.ts](src/services/statements/layout.ts): calling pdf-parse directly with a Buffer misreads small files. `scripts/checks/pdf-limits.mjs` covers this.
 
 `detectStatementType()` guesses the source from card-only keywords first, then wallet, then cash, defaulting to `wallet`. It is **only a guess**, so the upload modal shows a **Spent From** dropdown to correct it before saving. The older rule also matched "billing date" and "statement of account", which claimed `credit_card` for almost any PDF.
 

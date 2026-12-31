@@ -1,7 +1,7 @@
 import { columnOf, FORMATS, readHeadings, type BankId, type Format, type Headings, type Period } from './formats';
-import { centavos, compact, isAmount, joinText, openPdf, readPages, StatementTooLongError, toCells, type Cell, type Line } from './layout';
+import { centavos, compact, isAmount, joinText, openPdf, readingDeadline, readPages, StatementTooLongError, toCells, type Cell, type Line } from './layout';
 
-export { StatementTooLongError };
+export { readingDeadline, StatementTooLongError };
 
 /**
  * Reads GCash, BPI and UnionBank statements by where the text sits on the page,
@@ -49,16 +49,16 @@ type Entry = { row: RawRow } | { opening: number } | { closing: number } | { unr
  * Null when the file is not one of the three statements. A statement whose
  * table cannot be read has no rows. Pass the PDF's plain text if it is already
  * known: recognising the bank takes no more than that. Throws a
- * StatementTooLongError past a fixed number of rows or pages.
+ * StatementTooLongError past a fixed number of rows or pages, or past the deadline.
  */
-export async function readBankStatement(bytes: Uint8Array, plainText?: string): Promise<BankStatement | null> {
+export async function readBankStatement(bytes: Uint8Array, plainText?: string, deadline = readingDeadline()): Promise<BankStatement | null> {
   const text = plainText ?? (await openPdf(bytes)).text;
   const compacted = compact(text);
   const format = FORMATS.find((f) => f.matches(compacted));
   if (!format) return null;
 
   const table: Table = { period: null, headings: null, entries: [] };
-  await readPages(bytes, (lines) => addPage(table, format, lines));
+  await readPages(bytes, (lines) => addPage(table, format, lines), deadline);
   return toStatement(format, table.period, table.entries);
 }
 
