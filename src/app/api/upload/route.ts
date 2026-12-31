@@ -5,6 +5,9 @@ import { toUpload } from '@/services/statements/upload';
 import { consumeUploadQuota } from '@/services/usage.service';
 import { requireSession } from '@/lib/authz';
 
+// Seconds. A real statement takes about one.
+export const maxDuration = 30;
+
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export async function POST(request: NextRequest) {

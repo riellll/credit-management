@@ -15,7 +15,7 @@ export type Line = { y: number; pieces: Piece[] };
 export type Cell = { text: string; x: number; right: number };
 
 type PdfItem = { str: string; width: number; transform: number[] };
-type PdfPage = { getTextContent(options: object): Promise<{ items: PdfItem[] }> };
+export type PdfPage = { getTextContent(options: object): Promise<{ items: PdfItem[] }> };
 
 /** Units of height within which two pieces are on the same line. */
 const SAME_LINE = 2;
@@ -32,8 +32,8 @@ export const MAX_PAGES = 500;
 
 /** Its message is for the user. */
 export class StatementTooLongError extends Error {
-  constructor() {
-    super('This statement is too long to read at once. Download it again for a shorter period.');
+  constructor(message = 'This statement is too long to read at once. Download it again for a shorter period.') {
+    super(message);
   }
 }
 
@@ -44,7 +44,10 @@ export const centavos = (amount: string) => Number(amount.replace(/\D/g, ''));
 
 type PdfOptions = { pagerender?: (page: PdfPage) => Promise<string>; max?: number };
 
-/** Gives pdf-parse a plain copy of the bytes. */
+/**
+ * The only way to open a PDF. pdf-parse gets a plain copy of the bytes and never a
+ * Buffer: small ones share their memory, and it then reads the wrong part of it.
+ */
 export async function openPdf(bytes: Uint8Array, options: PdfOptions = {}): Promise<{ text: string; numpages: number }> {
   return pdfParse(new Uint8Array(bytes), options);
 }
