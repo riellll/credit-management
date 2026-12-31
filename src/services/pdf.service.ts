@@ -1,5 +1,5 @@
 import type { StatementType } from '@/lib/transactions';
-import { checkDeadline, MAX_PAGES, openPdf, readingDeadline, StatementTooLongError, type PdfPage } from '@/services/statements/layout';
+import { openPdf, readingDeadline, StatementTooLongError, type PdfItem } from '@/services/statements/layout';
 
 // Single source of truth for statement/source types lives in @/lib/transactions.
 export type { StatementType };
@@ -259,8 +259,7 @@ const MAX_LINE_LENGTH = 1000;
  * The text of one page, joined exactly as pdf-parse does it by default, as the
  * readers below depend on that. Throws once it is longer than `max`.
  */
-async function pageText(page: PdfPage, max: number): Promise<string> {
-  const { items } = await page.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false });
+function pageText(items: PdfItem[], max: number): string {
   let text = '';
   let lastY: number | undefined;
   for (const { str, transform } of items) {
@@ -278,30 +277,19 @@ async function pageText(page: PdfPage, max: number): Promise<string> {
 
 /**
  * Throws a StatementTooLongError when the PDF has more pages or text than any
- * statement, or is not read by the deadline, rather than leave out a part of it.
+ * statement, or is not read by the deadline, and an UnreadablePageError when a
+ * page is damaged, rather than leave out a part of it.
  */
 export async function extractText(file: File, deadline = readingDeadline()): Promise<string> {
   let length = 0;
-  let tooLong: StatementTooLongError | null = null;
-  const { text, numpages } = await openPdf(new Uint8Array(await file.arrayBuffer()), {
-    max: MAX_PAGES,
-    pagerender: async (page) => {
-      // pdf-parse goes through every page, but these are no longer read.
-      if (tooLong) return '';
-      try {
-        checkDeadline(deadline);
-        const text = await pageText(page, MAX_TEXT_LENGTH - length);
-        length += text.length;
-        return text;
-      } catch (error) {
-        if (error instanceof StatementTooLongError) tooLong = error;
-        throw error;
-      }
+  return openPdf(new Uint8Array(await file.arrayBuffer()), {
+    deadline,
+    onPage: (items) => {
+      const text = pageText(items, MAX_TEXT_LENGTH - length);
+      length += text.length;
+      return text;
     },
   });
-  if (tooLong) throw tooLong;
-  if (numpages > MAX_PAGES) throw new StatementTooLongError();
-  return text;
 }
 
 /**

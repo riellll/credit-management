@@ -14,8 +14,8 @@ export type Line = { y: number; pieces: Piece[] };
 /** Pieces close enough to be read as one value, such as an amount or a heading. */
 export type Cell = { text: string; x: number; right: number };
 
-type PdfItem = { str: string; width: number; transform: number[] };
-export type PdfPage = { getTextContent(options: object): Promise<{ items: PdfItem[] }> };
+export type PdfItem = { str: string; width: number; transform: number[] };
+type PdfPage = { pageNumber: number; getTextContent(options: object): Promise<{ items: PdfItem[] }> };
 
 /** Units of height within which two pieces are on the same line. */
 const SAME_LINE = 2;
@@ -46,9 +46,11 @@ export class StatementTooLongError extends Error {
   }
 }
 
-/** Call it before reading a page. */
-export function checkDeadline(deadline: number) {
-  if (performance.now() > deadline) throw new StatementTooLongError();
+/** Its message is for the user. */
+export class UnreadablePageError extends Error {
+  constructor(page: number) {
+    super(`Page ${page} of this PDF could not be read, so its transactions would be missing. Download the statement again, or import a CSV instead.`);
+  }
 }
 
 export const compact = (text: string) => text.replace(/\s+/g, '');
@@ -56,39 +58,61 @@ export const isAmount = (text: string) => AMOUNT.test(compact(text));
 /** "PHP 1,234.56" as 123456, so that sums are exact. */
 export const centavos = (amount: string) => Number(amount.replace(/\D/g, ''));
 
-type PdfOptions = { pagerender?: (page: PdfPage) => Promise<string>; max?: number };
+type Reading = {
+  /** Gets what is on each page in turn, and returns its text. Nothing more is read once it throws. */
+  onPage: (items: PdfItem[]) => string;
+  deadline: number;
+  /** Leaves the pieces of a line apart. */
+  separate?: boolean;
+};
 
 /**
- * The only way to open a PDF. pdf-parse gets a plain copy of the bytes and never a
- * Buffer: small ones share their memory, and it then reads the wrong part of it.
+ * The only way to open a PDF. It gives the text of all the pages, or throws: a
+ * StatementTooLongError past the most pages or the deadline, an UnreadablePageError
+ * for a damaged page.
  */
-export async function openPdf(bytes: Uint8Array, options: PdfOptions = {}): Promise<{ text: string; numpages: number }> {
-  return pdfParse(new Uint8Array(bytes), options);
-}
-
-/** Hands over the lines of each page in turn, top to bottom, until `onPage` throws. */
-export async function readPages(bytes: Uint8Array, onPage: (lines: Line[]) => void, deadline = readingDeadline()): Promise<void> {
+export async function openPdf(bytes: Uint8Array, { onPage, deadline, separate = false }: Reading): Promise<string> {
+  /** Pages read before the first one that could not be. */
   let read = 0;
   let failure: unknown = null;
-  const { numpages } = await openPdf(bytes, {
+  // pdf-parse gets a plain copy of the bytes and never a Buffer: small ones share
+  // their memory, and it then reads the wrong part of it.
+  const { text, numpages } = await pdfParse(new Uint8Array(bytes), {
     max: MAX_PAGES,
-    pagerender: async (page) => {
+    // pdf-parse passes over a page that fails, which would lose its rows unseen.
+    // It does not call this at all for a page that cannot be opened.
+    pagerender: async (page: PdfPage) => {
       if (failure) return '';
       try {
-        checkDeadline(deadline);
-        const { items } = await page.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: true });
-        onPage(toLines(items));
-        read++;
+        if (performance.now() > deadline) throw new StatementTooLongError();
+        const content = await page
+          .getTextContent({ normalizeWhitespace: false, disableCombineTextItems: separate })
+          .catch(() => null);
+        if (!content) return '';
+        if (page.pageNumber === read + 1) read++;
+        return onPage(content.items);
       } catch (error) {
         failure = error;
+        return '';
       }
+    },
+  });
+  if (failure) throw failure;
+  if (numpages > MAX_PAGES) throw new StatementTooLongError();
+  if (read < numpages) throw new UnreadablePageError(read + 1);
+  return text;
+}
+
+/** Hands over the lines of each page in turn, top to bottom. Throws what openPdf() and `onPage` do. */
+export async function readPages(bytes: Uint8Array, onPage: (lines: Line[]) => void, deadline = readingDeadline()): Promise<void> {
+  await openPdf(bytes, {
+    deadline,
+    separate: true,
+    onPage: (items) => {
+      onPage(toLines(items));
       return '';
     },
   });
-  // pdf-parse passes over a page that fails, which would lose its rows unseen.
-  if (failure) throw failure;
-  if (numpages > MAX_PAGES) throw new StatementTooLongError();
-  if (read !== numpages) throw new Error(`Read ${read} of ${numpages} pages`);
 }
 
 /** Sorted first, so that each piece only has to be compared with the last line. */
