@@ -96,8 +96,8 @@ export default function AIAssistantPanel() {
   // Goes up when the conversation grows. Cards change `messages` too, and
   // scrolling for those would hide the card the user is working on.
   const [growth, setGrowth] = useState(0);
-  // The cards the last save left out, and whether to put the keyboard focus there.
-  const [skipped, setSkipped] = useState<{ messageIndex: number; cards: number[]; focus: boolean } | null>(null);
+  // The cards the last save did not add, and whether to put the keyboard focus there.
+  const [notAdded, setNotAdded] = useState<{ messageIndex: number; cards: number[]; focus: boolean } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Which model answers this account. Only demo sandboxes can be on Gemini's
@@ -124,25 +124,25 @@ export default function AIAssistantPanel() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [growth]);
 
-  // "Not added" is no use out of sight, so make sure one of the cards shows it.
+  // The reason is no use out of sight, so make sure one of the cards shows it.
   useEffect(() => {
-    if (!skipped) return;
+    if (!notAdded) return;
     const feed = feedRef.current?.getBoundingClientRect();
-    const cards = skipped.cards
-      .map((pi) => document.getElementById(cardId(skipped.messageIndex, pi)))
+    const cards = notAdded.cards
+      .map((pi) => document.getElementById(cardId(notAdded.messageIndex, pi)))
       .filter((el) => el !== null);
     if (!feed || cards.length === 0) return; // closed while saving
 
     // "Confirm" is gone, and the focus with it, unless the user has moved on.
-    if (skipped.focus && document.activeElement === document.body) cards[0].querySelector("input")?.focus();
+    if (notAdded.focus && document.activeElement === document.body) cards[0].querySelector("input")?.focus();
 
-    const notices = cards.map((el) => el.querySelector('[role="status"]') ?? el);
+    const notices = cards.map((el) => el.querySelector('[role="alert"]') ?? el.querySelector('[role="status"]') ?? el);
     const inView = notices.some((el) => {
       const { top, bottom } = el.getBoundingClientRect();
       return top >= feed.top && bottom <= feed.bottom;
     });
     if (!inView) notices[0].scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [skipped]);
+  }, [notAdded]);
 
   // Cards are tracked by position, so while one is saving nothing may be
   // removed: the result would land on another card.
@@ -380,10 +380,11 @@ export default function AIAssistantPanel() {
       const wasAdded = (n: number) => data.results[n]?.status === "added";
       toSave.forEach(({ i }, n) => setProposalStatus(messageIndex, i, wasAdded(n) ? "saved" : "duplicate"));
       const cards = toSave.filter((_, n) => !wasAdded(n)).map(({ i }) => i);
-      if (cards.length > 0) setSkipped({ messageIndex, cards, focus: focusSkipped });
+      if (cards.length > 0) setNotAdded({ messageIndex, cards, focus: focusSkipped });
     } catch (err) {
       const message = err instanceof Error ? err.message : failed;
       toSave.forEach(({ i }) => setProposalStatus(messageIndex, i, "error", message));
+      setNotAdded({ messageIndex, cards: toSave.map(({ i }) => i), focus: false });
     } finally {
       // Whatever the answer was: a request that failed may still have saved rows.
       void invalidateTransactions(queryClient, sessionData?.user?.id);
@@ -649,7 +650,7 @@ export default function AIAssistantPanel() {
                           </div>
 
                           {proposal.status === "error" && (
-                            <p style={{ fontSize: "10px", color: "#EF4444", marginTop: "6px" }}>{proposal.error}</p>
+                            <p role="alert" style={{ fontSize: "12px", lineHeight: 1.5, color: "#EF4444", marginTop: "6px" }}>{proposal.error}</p>
                           )}
 
                           {proposal.status !== "saved" && (
