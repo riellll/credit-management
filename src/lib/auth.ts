@@ -118,11 +118,10 @@ function createAuth(db: Db) {
         // after a Google sign-in, where onLinkAccount below has already done it.
         disableDeleteAnonymousUser: true,
         onLinkAccount: async ({ anonymousUser }) => {
-          // When a demo visitor signs in with Google, the plugin deletes the
-          // anonymous user row. Its seeded transactions would be left behind
-          // under a user id that no longer exists, invisible to the cleanup
-          // sweep. Discard them rather than migrating: carrying invented
-          // sample transactions into someone's real account corrupts it.
+          // When a demo visitor signs in with Google, this is the only thing
+          // that deletes the demo account and its transactions. They are
+          // discarded rather than migrated: carrying invented sample
+          // transactions into someone's real account corrupts it.
           await purgeDemoUser(anonymousUser.user.id);
         },
       }),
