@@ -2,8 +2,9 @@
 // that does not fit is refused whole, rows it already has take no room, deleting
 // makes room, saves sent together cannot pass the limit, and the message shows in
 // every window that adds transactions. And a save that is running when its demo
-// account ends is refused, and leaves no rows behind. Runs in throwaway demo
-// accounts, so it needs no seeded session, and deletes them at the end.
+// account ends is refused, and leaves no rows behind, and only the app's own way of
+// ending a demo account works. Runs in throwaway demo accounts, so it needs no
+// seeded session, and deletes them at the end.
 //
 // Rows without an account cannot be seen through the app, so that one line counts
 // them in the local database, which it finds in .env.local. It is skipped without.
@@ -51,7 +52,7 @@ async function demoAccount(keep = true) {
     const response = await request.post(url, { data, timeout: 60_000, maxRetries: 2 });
     return [response.status(), await response.json()];
   };
-  const statements = async () => (await (await request.get(URL_API)).json()).transactions;
+  const statements = async () => (await (await request.get(URL_API)).json()).transactions ?? [];
   /** Every stored row, in an order that does not depend on the answer's. */
   const stored = async () => (await statements()).flatMap((s) => s.data).map((t) => [t._id, t.date, t.amount, t.title].join("|")).sort();
   return {
@@ -61,6 +62,7 @@ async function demoAccount(keep = true) {
     state: () => context.storageState(),
     save: (transactions) => send(URL_API, { transactions, transaction_name: "Check", statement_type: "cash" }),
     manual: (transactions) => send(`${URL_API}/manual`, { transactions }),
+    send,
     statements,
     stored,
     remove: (id) => request.delete(URL_API, { data: { type: "statement", statement_id: id } }),
@@ -72,7 +74,7 @@ let next = 0;
 const newRows = (n) => Array.from({ length: n }, () => ({ date: "2024-02-01", title: "Taho", amount: ++next }));
 /** The same for the manual route, on two dates, which it saves as two statements. */
 const newManual = (n) => newRows(n).map(({ amount }, i) => ({ date: `2024-03-0${1 + (i % 2)}`, description: "Taho", amount, type: "cash" }));
-const counts = ([status, body]) => [status, body.transaction?.inserted, body.transaction?.duplicates];
+const counts = ([status, body]) => [status, body?.transaction?.inserted, body?.transaction?.duplicates];
 
 // ── One save at a time ──────────────────────────────────────────────────────
 async function oneAtATime() {
@@ -217,11 +219,22 @@ async function endedDuringSave() {
     ended.push(await end());
     same("The account ends before a save's body arrives: the import and the manual save are refused", await Promise.all(sends.map((send) => send())), [401, 401]);
   }
+  /** The sign-in library can delete a demo account too, but would leave its rows behind. */
+  async function libraryDelete() {
+    const { send, save, stored, end } = await account();
+    await save(newRows(5));
+    const before = await stored();
+    const [status] = await send(`${BASE}/api/auth/delete-anonymous-user`, {});
+    same("The sign-in library does not delete a demo account", status, 400);
+    same("and the account still has its rows", [before.length > 5, await stored()], [true, before]);
+    same("and can still save", counts(await save(newRows(1))), [201, 1, 0]);
+    ended.push(await end());
+  }
 
   const database = await localDatabase();
   try {
-    await Promise.all([...[100, 500, 900].map(ordinary), bodyAfter()]);
-    same("The accounts that ended are deleted", ended, [true, true, true, true]);
+    await Promise.all([...[100, 500, 900].map(ordinary), bodyAfter(), libraryDelete()]);
+    same("The accounts that ended are deleted", ended, [true, true, true, true, true]);
     if (database) same("and none of their rows is left", await database.transactions.countDocuments({ user_id: { $in: ids } }), 0);
     else console.log("SKIP  and none of their rows is left: no local database in .env.local");
   } finally {

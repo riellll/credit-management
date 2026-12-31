@@ -112,6 +112,11 @@ function createAuth(db: Db) {
         // demo address even if one is ever generated for a sandbox.
         emailDomainName: DEMO_EMAIL_DOMAIN,
         generateName: () => DEMO_USER_NAME,
+        // The plugin's own delete removes the user but not their transactions,
+        // which nothing could then find to clean up. A demo account may only be
+        // deleted by purgeDemoUser(). This also turns off the plugin's delete
+        // after a Google sign-in, where onLinkAccount below has already done it.
+        disableDeleteAnonymousUser: true,
         onLinkAccount: async ({ anonymousUser }) => {
           // When a demo visitor signs in with Google, the plugin deletes the
           // anonymous user row. Its seeded transactions would be left behind
