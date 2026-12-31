@@ -18,6 +18,8 @@ import { demoMaxActiveUsers } from '@/lib/demo';
  */
 
 export type DemoState = {
+  /** False once the user is deleted, which a request already running can meet. */
+  exists: boolean;
   isDemo: boolean;
   expiresAt: Date | null;
 };
@@ -32,7 +34,7 @@ export async function getDemoState(userId: string): Promise<DemoState> {
   await connectDB();
 
   if (!Types.ObjectId.isValid(userId)) {
-    return { isDemo: false, expiresAt: null };
+    return { exists: false, isDemo: false, expiresAt: null };
   }
 
   const user = await BetterAuthUser.findById(userId)
@@ -40,6 +42,7 @@ export async function getDemoState(userId: string): Promise<DemoState> {
     .lean();
 
   return {
+    exists: Boolean(user),
     isDemo: Boolean(user?.isDemo),
     expiresAt: user?.demoExpiresAt ?? null,
   };
@@ -118,6 +121,13 @@ export async function seedDemoWorkspace(
  * between deletes. They go through the native collection because Better Auth
  * stores `session.userId` as an ObjectId while the Mongoose schema says
  * string — see `authUserIdFilter`.
+ *
+ * Transactions are deleted again after the user. A save that was running can
+ * add rows after the first time and still find the user there. From here on it
+ * finds no user, and takes its rows back itself.
+ *
+ * The cleanup finds rows only through their user. So if that last delete fails,
+ * the user is put back, for the cleanup to try again once it has expired.
  */
 export async function purgeDemoUser(userId: string): Promise<void> {
   await connectDB();
@@ -129,7 +139,13 @@ export async function purgeDemoUser(userId: string): Promise<void> {
     ChatUsage.deleteMany({ user_id: userId }),
   ]);
 
-  await BetterAuthUser.deleteOne({ _id: userId, isDemo: true });
+  const user = await BetterAuthUser.findOneAndDelete({ _id: userId, isDemo: true }).lean();
+  try {
+    await Transaction.deleteMany({ user_id: userId });
+  } catch (error) {
+    if (user) await BetterAuthUser.collection.insertOne(user);
+    throw error;
+  }
 }
 
 /**

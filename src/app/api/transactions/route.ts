@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { headers } from 'next/headers';
 import { requireSession } from '@/lib/authz';
-import { createTransactions, getTransactionsByUser, deleteStatement, deleteTransaction, TransactionLimitError } from '@/services/transaction.service';
+import { createTransactions, getTransactionsByUser, deleteStatement, deleteTransaction, SaveRefusedError } from '@/services/transaction.service';
 import { transactionLimitFor } from '@/services/usage.service';
 import { isStatementType, STATEMENT_TYPES } from '@/lib/transactions';
 import { MAX_IMPORT_ROWS, MAX_STATEMENT_NAME_LENGTH, rowProblems } from '@/lib/import-rows';
@@ -88,8 +88,8 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    if (error instanceof TransactionLimitError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof SaveRefusedError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error('Error saving transaction:', error);
     return NextResponse.json(

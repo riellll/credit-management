@@ -1,11 +1,18 @@
 // Local-only check that an account stops at its limit of transactions: a save
 // that does not fit is refused whole, rows it already has take no room, deleting
 // makes room, saves sent together cannot pass the limit, and the message shows in
-// every window that adds transactions. Runs in four throwaway demo accounts, so
-// it needs no seeded session, and deletes them at the end.
+// every window that adds transactions. And a save that is running when its demo
+// account ends is refused, and leaves no rows behind. Runs in throwaway demo
+// accounts, so it needs no seeded session, and deletes them at the end.
+//
+// Rows without an account cannot be seen through the app, so that one line counts
+// them in the local database, which it finds in .env.local. It is skipped without.
 //
 //   node scripts/checks/transaction-limit.mjs [baseUrl] [--shots <folder>]
 
+import fs from "node:fs";
+import http from "node:http";
+import { MongoClient } from "mongodb";
 import { chromium } from "playwright";
 
 const args = process.argv.slice(2);
@@ -25,7 +32,7 @@ const same = (name, got, want) => check(name, JSON.stringify(got) === JSON.strin
 const number = (n) => n.toLocaleString("en-US");
 const full = (held) =>
   `Not enough room: a demo account can hold ${number(LIMIT)} transactions, and you have ${number(held)}. ` +
-  "Delete some, import fewer, or sign in with Google for your own account.";
+  `Delete some, ${held < LIMIT ? "add fewer, " : ""}or sign in with Google for your own account.`;
 const refused = (held) => [409, { error: full(held) }];
 
 const browser = await chromium.launch();
@@ -33,20 +40,24 @@ const accounts = [];
 const pageErrors = [];
 
 /** A demo account, and what it can do through the app's own routes. */
-async function demoAccount() {
+async function demoAccount(keep = true) {
   const context = await browser.newContext({ extraHTTPHeaders: { origin: BASE } });
   const { request } = context;
   const signIn = await request.post(`${BASE}/api/auth/sign-in/anonymous`, { data: {} });
   if (!signIn.ok()) throw new Error(`no demo account: ${signIn.status()}`);
-  accounts.push(request);
+  if (keep) accounts.push(request);
   const send = async (url, data) => {
-    const response = await request.post(url, { data, timeout: 60_000 });
+    // The app closes idle connections, sometimes just as one is used again. Only that is retried.
+    const response = await request.post(url, { data, timeout: 60_000, maxRetries: 2 });
     return [response.status(), await response.json()];
   };
   const statements = async () => (await (await request.get(URL_API)).json()).transactions;
   /** Every stored row, in an order that does not depend on the answer's. */
   const stored = async () => (await statements()).flatMap((s) => s.data).map((t) => [t._id, t.date, t.amount, t.title].join("|")).sort();
   return {
+    id: (await signIn.json()).user.id,
+    end: async () => (await request.post(`${BASE}/api/demo/exit`, { timeout: 60_000 })).ok(),
+    cookie: async () => (await context.cookies()).map((c) => `${c.name}=${c.value}`).join("; "),
     state: () => context.storageState(),
     save: (transactions) => send(URL_API, { transactions, transaction_name: "Check", statement_type: "cash" }),
     manual: (transactions) => send(`${URL_API}/manual`, { transactions }),
@@ -144,6 +155,81 @@ async function manualTogether() {
   }
 }
 
+// ── The account ends during a save ──────────────────────────────────────────
+/** The local database, or null. Only ever used for the accounts made here. */
+async function localDatabase() {
+  const file = new URL("../../.env.local", import.meta.url);
+  const env = { MONGODB_DB_NAME: "credit-management" };
+  for (const line of fs.existsSync(file) ? fs.readFileSync(file, "utf8").split(/\r?\n/) : []) {
+    const m = line.match(/^\s*(MONGODB_\w+)\s*=\s*(.+)$/);
+    if (m) env[m[1]] = m[2].trim();
+  }
+  const local = /^http:\/\/localhost(:\d+)?$/.test(BASE) && !/prod/i.test(env.MONGODB_DB_NAME);
+  if (!env.MONGODB_URI || !local) return null;
+  const client = await new MongoClient(env.MONGODB_URI).connect();
+  return { transactions: client.db(env.MONGODB_DB_NAME).collection("transactions"), close: () => client.close() };
+}
+
+/** Starts a save, but holds back most of its body. Returns what sends the rest, for the answer's status. */
+function heldBack(url, data, cookie) {
+  const body = JSON.stringify(data);
+  const headers = { cookie, origin: BASE, "content-type": "application/json", "content-length": Buffer.byteLength(body) };
+  const request = http.request(url, { method: "POST", headers });
+  const status = new Promise((resolve) => {
+    request.on("response", (response) => { response.resume(); resolve(response.statusCode); });
+    request.on("error", (e) => resolve(e.message));
+  });
+  request.write(body.slice(0, 20));
+  return () => { request.end(body.slice(20)); return status; };
+}
+
+async function endedDuringSave() {
+  const ids = [];
+  const account = async () => {
+    const made = await demoAccount(false);
+    ids.push(made.id);
+    return made;
+  };
+  const ended = [];
+
+  /** Saves on their way when the account ends `delay` ms later. One that finishes first may be accepted. */
+  async function ordinary(delay) {
+    const { save, manual, end } = await account();
+    let over = false;
+    const late = [];
+    const saves = [save(newRows(300)), save(newRows(300)), manual(newManual(100))]
+      .map((answer) => answer.then(([status]) => over && late.push(status)));
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    ended.push(await end());
+    over = true;
+    await Promise.all(saves);
+    same(`The account ends ${delay} ms into three saves: none is accepted after that`, late.filter((status) => status !== 401), []);
+  }
+  /** Saves whose session was checked before the account ended, and whose body came after. */
+  async function bodyAfter() {
+    const { cookie, end } = await account();
+    const signedIn = await cookie();
+    const sends = [
+      heldBack(URL_API, { transactions: newRows(300), transaction_name: "Check", statement_type: "cash" }, signedIn),
+      heldBack(`${URL_API}/manual`, { transactions: newManual(100) }, signedIn),
+    ];
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    ended.push(await end());
+    same("The account ends before a save's body arrives: the import and the manual save are refused", await Promise.all(sends.map((send) => send())), [401, 401]);
+  }
+
+  const database = await localDatabase();
+  try {
+    await Promise.all([...[100, 500, 900].map(ordinary), bodyAfter()]);
+    same("The accounts that ended are deleted", ended, [true, true, true, true]);
+    if (database) same("and none of their rows is left", await database.transactions.countDocuments({ user_id: { $in: ids } }), 0);
+    else console.log("SKIP  and none of their rows is left: no local database in .env.local");
+  } finally {
+    await database?.transactions.deleteMany({ user_id: { $in: ids } });
+    await database?.close();
+  }
+}
+
 // ── What the user sees ──────────────────────────────────────────────────────
 /** Whether all of the message is on the screen, with nothing over it or cutting it off. */
 async function shows(name, message) {
@@ -208,6 +294,7 @@ async function windows() {
     const add = manual.getByRole("button", { name: /^Save \d/ });
     await add.click();
     await shows(`Add Manually, ${at}: the message shows`, message(manual));
+    same(`Add Manually, ${at}: and is announced to screen readers`, await manual.getByRole("alert").allInnerTexts(), [full(LIMIT)]);
     same(`Add Manually, ${at}: the row stays`, [await values(manual.getByPlaceholder("e.g. Groceries")), await values(manual.getByPlaceholder("0.00"))], [["Taho"], ["25"]]);
     check(`Add Manually, ${at}: it can be saved again`, await add.isEnabled());
     await shot("manual");
@@ -236,7 +323,7 @@ async function windows() {
 
 try {
   const part = (name, run) => run().catch((e) => check(`${name}: ran to the end`, false, String(e?.message ?? e).split("\n")[0]));
-  await Promise.all([part("One at a time", oneAtATime), part("Imports together", importsTogether), part("Manual saves together", manualTogether), part("Windows", windows)]);
+  await Promise.all([part("One at a time", oneAtATime), part("Imports together", importsTogether), part("Manual saves together", manualTogether), part("Account ended", endedDuringSave), part("Windows", windows)]);
   same("No page errors", pageErrors, []);
 } finally {
   const removed = await Promise.all(accounts.map((request) => request.post(`${BASE}/api/demo/exit`).then((r) => r.ok(), () => false)));

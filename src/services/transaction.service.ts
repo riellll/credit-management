@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { createHash } from 'crypto';
 import connectDB from '@/lib/mongodb';
+import BetterAuthUser from '@/models/BetterAuthUser';
 import Transaction, { type ITransaction } from '@/models/Transaction';
 import type { StatementType } from '@/lib/transactions';
 
@@ -40,18 +41,29 @@ export type ImportResult = {
 /** How many transactions one account can hold. See transactionLimitFor(). */
 export type TransactionLimit = { max: number; isDemo: boolean };
 
-/** A save refused because the account would hold too many. None of it is kept. */
-export class TransactionLimitError extends Error {
-  constructor({ max, isDemo }: TransactionLimit, held: number) {
-    const [most, has] = [max, held].map((n) => n.toLocaleString('en-US'));
-    super(
-      `Not enough room: ${isDemo ? 'a demo' : 'an'} account can hold ${most} transactions, and you have ${has}. ` +
-        (isDemo
-          ? 'Delete some, import fewer, or sign in with Google for your own account.'
-          : 'Delete some to make room.')
-    );
-    this.name = 'TransactionLimitError';
+/** A save that was refused. None of it is kept, and the message is for the user. */
+export class SaveRefusedError extends Error {
+  constructor(message: string, readonly status: 401 | 409) {
+    super(message);
+    this.name = 'SaveRefusedError';
   }
+}
+
+/** The account would hold too many. `held` is what it had before this save. */
+function limitReached({ max, isDemo }: TransactionLimit, held: number): SaveRefusedError {
+  const [most, has] = [max, held].map((n) => n.toLocaleString('en-US'));
+  const advice = isDemo
+    ? `Delete some, ${held < max ? 'add fewer, ' : ''}or sign in with Google for your own account.`
+    : 'Delete some to make room.';
+  return new SaveRefusedError(
+    `Not enough room: ${isDemo ? 'a demo' : 'an'} account can hold ${most} transactions, and you have ${has}. ${advice}`,
+    409
+  );
+}
+
+/** The account was deleted after the session was checked. */
+export function accountGone(): SaveRefusedError {
+  return new SaveRefusedError('This account no longer exists. Please sign in again.', 401);
 }
 
 const DUPLICATE_KEY = 11000;
@@ -132,7 +144,7 @@ async function insertSkippingDuplicates(docs: NewTransaction[]): Promise<Set<str
 
 /**
  * Inserts these new statements, unless the account would then hold more than
- * its limit: that throws TransactionLimitError and keeps none of the rows.
+ * its limit: that throws SaveRefusedError and keeps none of the rows.
  * Returns the fingerprints written for each statement.
  *
  * Counting first is not enough, as saves sent together would all see the same
@@ -140,6 +152,10 @@ async function insertSkippingDuplicates(docs: NewTransaction[]): Promise<Set<str
  * rows back if the total is too high. The last to finish sees the rows of all
  * the others, so the account cannot stay above its limit. Two saves that would
  * each fit alone may both be refused, which is the safe way to be wrong.
+ *
+ * It also checks that the account was not deleted during the save. Nothing
+ * would ever clean up rows without an account. If it is deleted right after
+ * this check, purgeDemoUser() deletes these rows.
  *
  * The rows are also taken back when anything here fails, the second count
  * included. Otherwise a failure would be a way past the limit.
@@ -159,7 +175,7 @@ async function insertWithinLimit(
       fingerprint: { $in: docs.map((d) => d.fingerprint) },
     });
     const added = docs.length - known;
-    if (added > 0 && held + added > limit.max) throw new TransactionLimitError(limit, held);
+    if (added > 0 && held + added > limit.max) throw limitReached(limit, held);
   }
 
   try {
@@ -167,10 +183,12 @@ async function insertWithinLimit(
     for (const statement of statements) written.push(await insertSkippingDuplicates(statement));
 
     const added = written.reduce((n, { size }) => n + size, 0);
-    if (added > 0) {
-      const total = await Transaction.countDocuments({ user_id: userId });
-      if (total > limit.max) throw new TransactionLimitError(limit, total - added);
-    }
+    const [total, user] = await Promise.all([
+      Transaction.countDocuments({ user_id: userId }),
+      BetterAuthUser.exists({ _id: userId }),
+    ]);
+    if (!user) throw accountGone();
+    if (added > 0 && total > limit.max) throw limitReached(limit, held);
     return written;
   } catch (error) {
     // Only this save's rows: its statement ids were made for it.

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
-import { createManualTransactions, TransactionLimitError, type ManualTxInput } from '@/services/transaction.service';
+import { createManualTransactions, SaveRefusedError, type ManualTxInput } from '@/services/transaction.service';
 import { transactionLimitFor } from '@/services/usage.service';
 import { rowProblems } from '@/lib/import-rows';
 
@@ -74,8 +74,8 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     );
   } catch (error) {
-    if (error instanceof TransactionLimitError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof SaveRefusedError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error('Error saving manual transactions:', error);
     return NextResponse.json({ error: 'Failed to save transactions' }, { status: 500 });
