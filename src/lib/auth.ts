@@ -20,9 +20,6 @@ function createAuth(db: Db) {
     // to). Set BETTER_AUTH_URL explicitly in production, where the
     // origin should come from config rather than a Host header.
     baseURL: process.env.BETTER_AUTH_URL,
-    // Saves a name and image of any length, and the app does not use it. A page
-    // to edit a profile needs its own route with limits, like onboarding has.
-    disabledPaths: ["/update-user"],
     emailAndPassword: {
       enabled: false,
     },

@@ -59,7 +59,9 @@ Do not add DB calls back into middleware. It previously validated the session an
 
 The auth server is configured in [src/lib/auth.ts](src/lib/auth.ts), and the client helper in [src/lib/auth-client.ts](src/lib/auth-client.ts). The route handler at `src/app/api/auth/[...all]/route.ts` proxies all OAuth callbacks.
 
-**The library stores some of what it is sent without a limit**, and `sign-in/social` does so without an account. So that route handler refuses a `POST` body over 8 KB with a 413 before the library sees it, counting the bytes because the declared size can be missing. `update-user` is switched off with `disabledPaths` and answers 404: a page to edit a profile needs its own route with limits, like onboarding has. `scripts/checks/auth-request-limits.mjs` covers both.
+**Only the sign-in addresses the app uses answer.** That route handler has one list of exact addresses for each method, and everything else under `/api/auth/` gets a 404 before the library is called. In production the library saves a row in `rateLimit` for every address it is asked for, even one that does not exist, so anyone could fill the database without an account. **A new feature of the library, or a second sign-in provider's `/callback/...`, needs its address on the list.** Never add one that ends in a free part. `scripts/checks/auth-addresses.mjs` covers this.
+
+**The library stores some of what it is sent without a limit**, and `sign-in/social` does so without an account. So the same route handler refuses a `POST` body over 8 KB with a 413 before the library sees it, counting the bytes because the declared size can be missing. `update-user` is not on the list for the same reason: a page to edit a profile needs its own route with limits, like onboarding has. `scripts/checks/auth-request-limits.mjs` covers both.
 
 ### Authorization Convention (IMPORTANT)
 
