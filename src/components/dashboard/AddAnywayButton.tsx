@@ -3,19 +3,18 @@ interface Props {
   /** The id of the text that says why the row was not added. */
   describedBy: string;
   adding: boolean;
-  disabled?: boolean;
   onClick: () => void;
   className?: string;
 }
 
 /** For a row that was skipped, as the user already has an equal one. */
-export default function AddAnywayButton({ id, describedBy, adding, disabled, onClick, className = "" }: Props) {
+export default function AddAnywayButton({ id, describedBy, adding, onClick, className = "" }: Props) {
   return (
     <button
       type="button"
       id={id}
       aria-describedby={describedBy}
-      disabled={adding || disabled}
+      disabled={adding}
       onClick={onClick}
       // Holding Enter down presses a button again and again, and each press counts.
       onKeyDown={(e) => { if (e.key === "Enter" && e.repeat) e.preventDefault(); }}

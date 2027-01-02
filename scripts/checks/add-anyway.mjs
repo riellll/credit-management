@@ -44,9 +44,16 @@ async function emptyAccount() {
     const response = await request.post(url, { data, timeout: 60_000, maxRetries: 2 });
     return [response.status(), await response.json().catch(() => null)];
   };
-  const statements = async () => (await (await request.get(LIST)).json()).transactions ?? [];
-  const remove = (data) => request.delete(LIST, { data });
+  // Neither may fail unseen: sample rows that stay would be counted as the check's own.
+  const answer = async (what, response) => {
+    if (!response.ok()) throw new Error(`${what}: ${response.status()} ${(await response.text()).slice(0, 200)}`);
+    return response.json();
+  };
+  const statements = async () => (await answer("the transactions could not be loaded", await request.get(LIST, { maxRetries: 2 }))).transactions;
+  const remove = async (data) => answer("a row could not be deleted", await request.delete(LIST, { data, maxRetries: 2 }));
   await Promise.all((await statements()).map((s) => remove({ type: "statement", statement_id: s.id })));
+  const left = await statements();
+  if (left.length) throw new Error(`the demo account still has ${left.length} statements after they were deleted`);
   /** An ordinary save by hand, or with `existing` one that adds a row anyway. */
   const save = (rows, existing) => send(MANUAL, { transactions: [rows].flat(), existing });
   return {
@@ -200,7 +207,7 @@ async function fill(modal, n, { date, description, amount, type }) {
 }
 /** Waits for a result, and returns what the form says: its message, and the amount of each row. */
 async function form(modal) {
-  await button(modal, "Close").waitFor();
+  await modal.getByText(/^(Saving|Adding)…$/).waitFor({ state: "detached" });
   return [(await modal.getByRole("status").innerText()).trim(), ...(await modal.getByPlaceholder("0.00").evaluateAll((els) => els.map((el) => el.value)))];
 }
 async function saveForm(modal) {
@@ -215,7 +222,7 @@ async function breakSaves(page, how) {
   await page.route(MANUAL, how);
   return () => page.unroute(MANUAL, how);
 }
-const failWith500 = (route) => route.fulfill({ status: 500, json: { error: "Failed to save transactions" } });
+const failWith500 = (route) => route.fulfill({ status: 500, json: { error: "Failed to save transaction" } });
 const offline = (route) => route.abort("internetdisconnected");
 /** The row is saved, but the answer never arrives. */
 const loseAnswer = async (route) => { await route.fetch(); await route.abort("connectionreset"); };
@@ -251,7 +258,7 @@ async function assistant() {
   await shot(page, "assistant-focus");
   same("and the equal card says the new number", await notice(panel, 2), notAdded(3));
 
-  for (const [name, how, message] of [["a server error", failWith500, "Failed to save transactions"], ["no connection", offline, OFFLINE]]) {
+  for (const [name, how, message] of [["a server error", failWith500, "Failed to save transaction"], ["no connection", offline, OFFLINE]]) {
     const repair = await breakSaves(page, how);
     await button(card(panel, 2), "Add anyway").press("Enter");
     await card(panel, 2).getByText(message, { exact: true }).waitFor();
@@ -301,7 +308,7 @@ async function manually() {
   same("Form: the rows are stored", await account.amounts(), [13, 50, 50, 120]);
   check("Form: the other row keeps its button", await button(modal, "Add anyway").isEnabled());
 
-  for (const [name, how, message] of [["a server error", failWith500, "Failed to save transactions"], ["no connection", offline, OFFLINE]]) {
+  for (const [name, how, message] of [["a server error", failWith500, "Failed to save transaction"], ["no connection", offline, OFFLINE]]) {
     const repair = await breakSaves(page, how);
     await button(modal, "Add anyway").press("Enter");
     await modal.getByText(message, { exact: true }).waitFor();
@@ -334,6 +341,56 @@ async function manually() {
   await button(modal, "Add anyway").press("Enter");
   await button(modal, "Add anyway").waitFor({ state: "detached" });
   same("Form: and is added with one press", [await form(modal), await account.amounts()], [["1 transaction added.", ""], [13, 13, 14, 50, 50, 50, 50, 120]]);
+  await page.context().close();
+}
+
+/** Rows that are not saved yet, next to a skipped one that is added anyway. */
+async function besideUnsaved() {
+  const account = await emptyAccount();
+  const [coffee, bus, snack] = [row("2026-06-08", 50), row("2026-06-08", 13, "Bus"), row("2026-06-08", 75, "Snack")];
+  await account.save([coffee, bus]);
+  const app = await open(account, []);
+  const { page } = app;
+  const modal = await openManual(app);
+  const another = modal.getByRole("button", { name: "Add another transaction" });
+  /** The buttons at the bottom of the form. */
+  const footer = async () => (await modal.getByRole("button", { name: /^(Save \d.*|Cancel|Close)$/ }).allInnerTexts()).join();
+  const addAnyway = async () => {
+    await button(modal, "Add anyway").click();
+    return form(modal);
+  };
+
+  await fill(modal, 0, coffee);
+  await another.click();
+  await fill(modal, 1, bus);
+  await saveForm(modal);
+  const names = ["Date", "Description", "Amount", "Type"].map((field) => modal.getByLabel(`${field}, row 2`, { exact: true }).count());
+  same("The form's X and the fields of each row have names", [await button(modal, "Close window").count(), ...(await Promise.all(names))], times(5, 1));
+  same("Beside a skipped row: no Save while every row is skipped", await footer(), "Close");
+  await modal.getByPlaceholder("0.00").nth(1).fill("14");
+  same("Beside a skipped row: correcting another one brings Save", await footer(), "Cancel,Save 2 transactions");
+  same("Beside a corrected row: the skipped one is added", await addAnyway(), ["1 transaction added.", "14"]);
+  same("and the corrected one can still be saved", await footer(), "Cancel,Save 1 transaction");
+  await shot(page, "form-corrected-row-left");
+  same("and is", [await saveForm(modal), await account.amounts()], [["1 transaction added.", ""], [13, 14, 50, 50]]);
+  same("Then only Close is left", await footer(), "Close");
+
+  await fill(modal, 0, coffee);
+  await saveForm(modal);
+  await another.click();
+  await fill(modal, 1, snack);
+  same("Beside a new row: the skipped one is added", await addAnyway(), ["1 transaction added.", "75"]);
+  same("and the new one can still be saved", await footer(), "Cancel,Save 1 transaction");
+  same("and is", [await saveForm(modal), await account.amounts()], [["1 transaction added.", ""], [13, 14, 50, 50, 50, 75]]);
+
+  await fill(modal, 0, coffee);
+  await saveForm(modal);
+  const repair = await breakSaves(page, failWith500);
+  await button(modal, "Add anyway").click();
+  await modal.getByRole("alert").waitFor();
+  same("After a failed Add anyway there is no Save for a skipped row", await footer(), "Close");
+  await shot(page, "form-failed");
+  await repair();
   await page.context().close();
 }
 
@@ -420,6 +477,7 @@ const parts = {
   "a full account": fullAccount,
   "the assistant": assistant,
   "Add Manually": manually,
+  "beside unsaved rows": besideUnsaved,
   importing,
   "phone, light": () => phone("light"),
   "phone, dark": () => phone("dark"),

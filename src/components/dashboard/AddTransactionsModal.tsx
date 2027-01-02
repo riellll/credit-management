@@ -31,6 +31,8 @@ const toManualRow = (r: Row): ManualRow => ({
   type: r.type,
 });
 
+const isBlank = (r: Row) => !r.description.trim() && !r.amount.trim();
+
 const addAnywayId = (row: number) => `add-anyway-${row}`;
 
 interface Props {
@@ -126,6 +128,11 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
   );
   const busy = state === "saving" || state === "adding";
   const canSave = validRows.length === rows.length && rows.length > 0 && !busy;
+  // Saving a skipped row again would only skip it again. After a save the empty
+  // row does not count either, but one that is filled in may not be saved yet:
+  // "Add anyway" adds one row and leaves the others.
+  const settled = state === "done" || state === "adding";
+  const showSave = rows.some((r) => r.existing === undefined && !(settled && isBlank(r)));
 
   async function handleSave() {
     if (!canSave || !sessionData?.user?.id) return;
@@ -225,6 +232,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
           </div>
           <button
             onClick={onClose}
+            aria-label="Close window"
             style={{ color: "var(--text-tertiary)", background: "none", border: "none", cursor: "pointer", padding: "4px" }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -254,12 +262,14 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                 <div className="flex items-center gap-2">
                   <input
                     type="date"
+                    aria-label={`Date, row ${i + 1}`}
                     value={row.date}
                     onChange={(e) => updateRow(i, { date: e.target.value })}
                     style={{ ...inputStyle, width: "130px" }}
                   />
                   <input
                     type="text"
+                    aria-label={`Description, row ${i + 1}`}
                     placeholder="e.g. Groceries"
                     value={row.description}
                     maxLength={MAX_TITLE_LENGTH}
@@ -268,6 +278,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                   />
                   <input
                     type="number"
+                    aria-label={`Amount, row ${i + 1}`}
                     step="0.01"
                     placeholder="0.00"
                     value={row.amount}
@@ -275,6 +286,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                     style={{ ...inputStyle, width: "110px" }}
                   />
                   <select
+                    aria-label={`Type, row ${i + 1}`}
                     value={row.type}
                     onChange={(e) => updateRow(i, { type: e.target.value as TxType })}
                     style={{ ...selectStyle, width: "120px" }}
@@ -356,7 +368,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
 
           {/* Always rendered: screen readers only announce text added to a
               status element that was already there. */}
-          <div role="status" ref={statusRef} tabIndex={-1}>
+          <div role="status" ref={statusRef} tabIndex={-1} className="rounded-sm outline-offset-4">
             {state === "done" && (
               <div className="flex items-start gap-2" style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--text-primary)" }}>
                 {result.added > 0 ? (
@@ -392,9 +404,9 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                 cursor: "pointer",
               }}
             >
-              {state === "done" ? "Close" : "Cancel"}
+              {showSave ? "Cancel" : "Close"}
             </button>
-            {state !== "done" && state !== "adding" && (
+            {showSave && (
               <button
                 onClick={handleSave}
                 disabled={!canSave}

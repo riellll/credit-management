@@ -632,7 +632,7 @@ export default function AIAssistantPanel() {
                           }}
                         >
                           {/* One element whatever the status, so screen readers announce the change. */}
-                          <div role="status" tabIndex={-1} style={{ marginBottom: "8px" }}>
+                          <div role="status" tabIndex={-1} className="rounded-sm outline-offset-4" style={{ marginBottom: "8px" }}>
                             {proposal.existing !== undefined ? (
                               <div className="flex items-start gap-1.5" style={{ fontSize: "12px", lineHeight: 1.5, color: "var(--text-primary)" }}>
                                 <TriangleAlert size={14} color="#F4A13A" aria-hidden="true" className="shrink-0 mt-0.5" />

@@ -327,7 +327,8 @@ async function addManually(state, options = {}, name = "", day = "2024-06-20") {
   }
   await shot(page, `manual-none-${options.colorScheme ?? "desktop"}`);
   await modal.getByTitle("Remove row").first().click();
-  check(`Add Manually${name}: removing a row clears the message and brings Save back`, (await saveButton.isVisible()) && !(await modal.innerText()).includes("Nothing was added"));
+  check(`Add Manually${name}: removing a row clears the message`, !(await modal.innerText()).includes("Nothing was added"));
+  same(`Add Manually${name}: the row that is left was skipped, so there is no Save until it is corrected`, await saveButton.count(), 0);
   await fill(0, 55);
   same(`Add Manually${name}: a skipped row can be corrected`, (await save()).text, "1 transaction added.");
   same(`Add Manually${name}: each row is stored once`, await stored(page, day), ["25 wallet", "35 wallet", "45 wallet", "55 wallet"]);
