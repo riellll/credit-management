@@ -8,6 +8,12 @@ export const dynamic = 'force-dynamic';
 
 /** The driver itself waits 30 seconds for a database that does not answer. */
 const TIMEOUT_MS = 5000;
+const KEEP_MS = 60_000;
+
+// The host keeps an answer per address, so a different `?n=` each time would
+// still get here. This bounds what then reaches the database.
+let goodUntil = 0;
+let running: Promise<void> | null = null;
 
 async function unprotectedCollections(): Promise<string[]> {
   await connectDB();
@@ -20,12 +26,8 @@ async function unprotectedCollections(): Promise<string[]> {
   return found.flat();
 }
 
-/**
- * Whether the database has every unique index that the app depends on. Asked
- * after each release, and open to anyone, so the answer never says what is
- * wrong. That goes to the server log.
- */
-export async function GET() {
+/** Throws when an index is missing, or the database does not answer in time. */
+async function lookUp(): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   try {
     const missing = await Promise.race([
@@ -35,14 +37,28 @@ export async function GET() {
       }),
     ]);
     if (missing.length) throw new Error(`no unique index on ${missing.join(', ')}`);
-
-    // Kept by the host for a minute, so that asking often does not reach the
-    // database each time.
-    return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'public, max-age=0, s-maxage=60' } });
+    goodUntil = Date.now() + KEEP_MS;
   } catch (error) {
     console.error('health:', error);
-    return NextResponse.json({ ok: false }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    throw error;
   } finally {
     clearTimeout(timer);
+    running = null;
+  }
+}
+
+/**
+ * Whether the database has every unique index that the app depends on. Asked
+ * after each release, and open to anyone, so the answer never says what is
+ * wrong. That goes to the server log.
+ *
+ * A good answer is kept for a minute, here and by the host. A bad one never is.
+ */
+export async function GET() {
+  try {
+    if (Date.now() >= goodUntil) await (running ??= lookUp());
+    return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'public, max-age=0, s-maxage=60' } });
+  } catch {
+    return NextResponse.json({ ok: false }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
   }
 }

@@ -25,6 +25,7 @@ import ts from "typescript";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const SCRIPT = path.join(ROOT, "scripts/rebuild-fingerprints.mjs");
 const HEALTH = "--health";
+const OFTEN = "--often";
 
 // The app's own code, without a build: "@/" is src, and types are taken out.
 registerHooks({
@@ -47,6 +48,24 @@ registerHooks({
 if (process.argv[2] === HEALTH) {
   console.error = () => {}; // what it logs is for the server
   const { GET } = await import("@/app/api/health/route");
+  if (process.argv[3] === OFTEN) {
+    const { Collection } = mongoose.mongo;
+    const { indexes } = Collection.prototype;
+    let asked = 0;
+    Collection.prototype.indexes = function (...args) { asked++; return indexes.apply(this, args); };
+    const together = async () => [...(await Promise.all([1, 2, 3, 4, 5].map(async () => (await GET()).status))), asked];
+    const seen = [await together()]; // started with an index missing
+    const transactions = mongoose.connection.collection("transactions");
+    await transactions.createIndex({ user_id: 1, fingerprint: 1 }, { unique: true });
+    seen.push(await together());
+    await transactions.dropIndex("user_id_1_fingerprint_1");
+    seen.push(await together());
+    const { now } = Date;
+    Date.now = () => now() + 61_000;
+    seen.push(await together());
+    process.stdout.write(JSON.stringify(seen));
+    process.exit(0);
+  }
   const answer = await GET();
   process.stdout.write(JSON.stringify([answer.status, await answer.text(), answer.headers.get("cache-control")]));
   process.exit(0);
@@ -95,8 +114,8 @@ async function repair(args, { uri, home = TEMP, hook } = {}) {
   return result;
 }
 
-const health = async (uri, name = DB) => {
-  const { out } = await run([fileURLToPath(import.meta.url), HEALTH], { ...process.env, MONGODB_URI: uri, MONGODB_DB_NAME: name });
+const health = async (uri, name = DB, ...how) => {
+  const { out } = await run([fileURLToPath(import.meta.url), HEALTH, ...how], { ...process.env, MONGODB_URI: uri, MONGODB_DB_NAME: name });
   try { return JSON.parse(out); } catch { return out; }
 };
 
@@ -367,6 +386,11 @@ async function repairs({ uri, client, db }) {
     await db.collection(collection).dropIndexes();
     await db.collection(collection).createIndex(key, { unique: true });
   }
+  await transactions.dropIndex("user_id_1_fingerprint_1");
+  const [bad, fixed, kept, later] = await health(uri, DB, OFTEN);
+  same("Five requests together ask the database once, for its four collections", bad, [503, 503, 503, 503, 503, 4]);
+  same("A bad answer is not kept", fixed, [200, 200, 200, 200, 200, 8]);
+  same("and a good one is, for a minute", [kept, later], [[200, 200, 200, 200, 200, 8], [503, 503, 503, 503, 503, 12]]);
   same("It is red on an empty database", await health(uri, `${DB}-x`), UNHEALTHY);
 
   const printed = outputs.join("\n");

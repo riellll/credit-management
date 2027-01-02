@@ -43,6 +43,8 @@ const SOURCES = ["credit_card", "bank", "wallet", "cash"];
 const MAX_EQUAL_ROWS = 2000;
 
 const DUPLICATE_KEY = 11000;
+/** Another run of this script, building the same index, can stop it. */
+const INDEX_BUILD_STOPPED = 276;
 const NAMESPACE_NOT_FOUND = 26;
 /** Unauthorized, AuthenticationFailed, and Atlas's own code for both. */
 const REFUSED = [13, 18, 8000];
@@ -51,7 +53,7 @@ const REFUSED = [13, 18, 8000];
 class Stop extends Error {}
 
 const APPLY = process.argv.includes("--apply");
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n, word) => `${n.toLocaleString("en-US")} ${word}${n === 1 ? "" : "s"}`;
 const dayOf = (date) => date.toISOString().split("T")[0];
 
 // ── What to connect to ──────────────────────────────────────────────────────
@@ -237,14 +239,15 @@ function backUp(dbName, changes) {
   const dir = path.join(os.homedir(), "spendwise-backups");
   const file = path.join(dir, `fingerprints-${dbName}-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
   try {
-    fs.mkdirSync(dir, { recursive: true });
+    // Only for the owner, as an amount can be guessed back from a fingerprint.
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const old = changes.map(({ row }) => ({
       _id: row._id,
       ...("fingerprint" in row && { fingerprint: row.fingerprint }),
     }));
     // Extended JSON keeps the ids restorable.
     const text = BSON.EJSON.stringify(old, null, 1, { relaxed: false });
-    fs.writeFileSync(file, text, { flag: "wx" });
+    fs.writeFileSync(file, text, { flag: "wx", mode: 0o600 });
     if (fs.readFileSync(file, "utf8") !== text) throw new Error("the file is not complete");
   } catch (error) {
     throw new Stop(`Nothing written: the old fingerprints could not be saved (${error.code ?? error.message}).`);
@@ -275,6 +278,7 @@ async function main(client, { name, from }) {
     .find({}, { projection: Object.fromEntries(fields.map((field) => [field, 1])) })
     .sort({ _id: 1 })
     .toArray();
+  console.log(`\nChecking ${plural(rows.length, "transaction")}. This can take a minute.`);
   const problems = [...groupBy(rows, problemOf)].filter(([problem]) => problem);
   const readable = rows.filter((row) => !problemOf(row));
   const { changes, reasons } = planFingerprints(readable);
@@ -326,8 +330,8 @@ async function main(client, { name, from }) {
   }
   for (const { collection, key, breaking } of missing) {
     if (breaking) continue;
+    wrote = true; // before, as it can drop an index first
     await buildIndex(db.collection(collection), key);
-    wrote = true;
     console.log(`Built the unique index on ${collection}.`);
   }
 
@@ -345,7 +349,13 @@ function explain(error, name) {
   // A mistake in this script. Errors with a code can name the server.
   if (!(error instanceof MongoError) && !error.code) return `${soFar}\n${error.stack}`;
   if (error.code === DUPLICATE_KEY) {
-    return "Not finished: rows that break an index were added while this ran. Run it again.";
+    return (
+      "Not finished: rows still break a unique index, perhaps because some were added while this ran. Run it again.\n" +
+      "If this happens twice, nothing is lost, but it needs a look."
+    );
+  }
+  if (error.code === INDEX_BUILD_STOPPED) {
+    return "Not finished: building an index was stopped, perhaps by another run of this script. Run it again.";
   }
   if (REFUSED.includes(error.code)) {
     return (
