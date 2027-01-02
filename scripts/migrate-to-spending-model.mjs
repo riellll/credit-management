@@ -13,6 +13,10 @@
 //      missing fingerprint, Mongo reads those as null, and the index refuses
 //      to build past the second document.
 //
+// The fingerprints made here are of an older formula, which included the
+// description. The app no longer matches them, so run
+// rebuild-fingerprints.mjs --apply right after this.
+//
 // Card bill payments and refunds are deleted rather than converted: under the
 // new model they are neither spending nor income, and leaving them would
 // count last month's card spending a second time.
