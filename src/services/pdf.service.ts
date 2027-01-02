@@ -411,10 +411,9 @@ function parseWalletStatement(text: string): { transactions: ParsedTransaction[]
 
     // Note: a card settlement paid from this wallet is indistinguishable from
     // any other Bills Pay row — Maya writes them identically — so it is
-    // imported as spending like the rest. If the user also uploads the card
-    // statement covering the same dates, that one payment is counted twice.
-    // Deliberately left alone: the user renames rows at import, and can
-    // delete one afterwards. See the spending model notes in CLAUDE.md.
+    // imported as spending like the rest. Once it is saved, findCardBills()
+    // compares it with the payments on the user's card statements, and the
+    // upload window asks. See the spending model notes in CLAUDE.md.
     transactions.push({ date, post: null, title, amount });
   }
 

@@ -9,6 +9,7 @@ Built for Philippine statements: Maya Black credit cards, the Maya wallet, GCash
 - **Parses PDF statements** into individual transactions: date, merchant, amount, source
 - **Tells sources apart** — credit card, bank account, e-wallet, cash — so you can see what was borrowed versus paid from money you had
 - **Refuses duplicates**, so re-uploading a statement can't double your spending
+- **Asks about card bills**: when a wallet or bank row matches a payment on your card statement, you choose whether to remove it, so the same money isn't counted twice
 - **Charts it** — monthly totals, category breakdown, spend split by source
 - **Answers questions about it** via an AI assistant that can also add expenses you describe in chat
 

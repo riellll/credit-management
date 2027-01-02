@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
 import { createTransactions, getTransactionsByUser, deleteStatement, deleteTransaction, SaveRefusedError } from '@/services/transaction.service';
+import { findCardBills } from '@/services/card-payment.service';
 import { transactionLimitFor } from '@/services/usage.service';
+import { isCardPayment, MAX_CARD_PAYMENTS } from '@/lib/card-bills';
 import { isStatementType, STATEMENT_TYPES } from '@/lib/transactions';
 import { MAX_IMPORT_ROWS, MAX_STATEMENT_NAME_LENGTH, rowProblems } from '@/lib/import-rows';
 
@@ -15,13 +17,22 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { transactions, transaction_name, statement_type } = body;
+    const { transactions, transaction_name, statement_type, card_payments = [] } = body;
 
     if (!transactions || !Array.isArray(transactions)) {
       return NextResponse.json({ error: 'Invalid transactions data' }, { status: 400 });
     }
 
-    if (transactions.length === 0 || transactions.length > MAX_IMPORT_ROWS) {
+    if (!Array.isArray(card_payments) || card_payments.length > MAX_CARD_PAYMENTS) {
+      return NextResponse.json(
+        { error: `Card payments must be a list of at most ${MAX_CARD_PAYMENTS}` },
+        { status: 400 }
+      );
+    }
+
+    // The bill can be paid in a month without purchases.
+    const nothingToSave = transactions.length === 0 && card_payments.length === 0;
+    if (nothingToSave || transactions.length > MAX_IMPORT_ROWS) {
       return NextResponse.json(
         { error: `Send between 1 and ${MAX_IMPORT_ROWS} transactions at a time` },
         { status: 400 }
@@ -41,11 +52,26 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const badPayment = card_payments.findIndex((payment) => !isCardPayment(payment));
+    if (badPayment !== -1) {
+      return NextResponse.json(
+        { error: `Card payment ${badPayment + 1}: invalid date or amount` },
+        { status: 400 }
+      );
+    }
+
     // The source decides which account the spending is filed under, so an
     // unrecognised value is rejected rather than quietly defaulted.
     if (statement_type !== undefined && !isStatementType(statement_type)) {
       return NextResponse.json(
         { error: `Unknown statement type. Expected one of: ${STATEMENT_TYPES.join(', ')}` },
+        { status: 400 }
+      );
+    }
+
+    if (card_payments.length > 0 && statement_type !== 'credit_card') {
+      return NextResponse.json(
+        { error: 'Only a credit card statement can have card payments' },
         { status: 400 }
       );
     }
@@ -66,13 +92,22 @@ export async function POST(request: NextRequest) {
       sentName.trim() || `Statement_${new Date().toISOString().split('T')[0]}`;
 
     const userId = authz.session.user.id;
-    const result = await createTransactions(
+    const source = statement_type ?? 'wallet';
+    const { fingerprints, ...result } = await createTransactions(
       transactions,
       userId,
       await transactionLimitFor(userId),
       statementName,
-      statement_type ?? 'wallet'
+      source
     );
+    const cardBills = await findCardBills({
+      userId,
+      source,
+      statementId: result.id,
+      transactions,
+      fingerprints,
+      cardPayments: card_payments,
+    });
 
     return NextResponse.json(
       {
@@ -82,8 +117,10 @@ export async function POST(request: NextRequest) {
             ? `Saved ${result.inserted} transactions, skipped ${result.duplicates} already imported`
             : 'Transaction saved successfully',
         transaction: result,
+        // Null when they could not be compared. The import itself is saved.
+        card_bills: cardBills,
       },
-      { status: 201 }
+      { status: 201, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     );
   } catch (error) {
     if (error instanceof SaveRefusedError) {

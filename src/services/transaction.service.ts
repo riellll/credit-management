@@ -2,6 +2,7 @@ import { Types } from 'mongoose';
 import { createHash } from 'crypto';
 import connectDB from '@/lib/mongodb';
 import BetterAuthUser from '@/models/BetterAuthUser';
+import CardPayment from '@/models/CardPayment';
 import Transaction, { type ITransaction } from '@/models/Transaction';
 import type { StatementType } from '@/lib/transactions';
 
@@ -213,7 +214,7 @@ export async function createTransactions(
   limit: TransactionLimit,
   statementName: string,
   statementType: StatementType = "wallet"
-): Promise<ImportResult> {
+): Promise<ImportResult & { fingerprints: string[] }> {
   await connectDB();
 
   const statementId = new Types.ObjectId();
@@ -246,6 +247,7 @@ export async function createTransactions(
     transaction_name: statementName,
     inserted,
     duplicates: docs.length - inserted,
+    fingerprints: docs.map((d) => d.fingerprint),
   };
 }
 
@@ -336,7 +338,10 @@ export async function createManualTransactions(
 
 export async function deleteStatement(statementId: string, userId: string): Promise<number> {
   await connectDB();
-  const result = await Transaction.deleteMany({ statement_id: new Types.ObjectId(statementId), user_id: userId });
+  const statement = { statement_id: new Types.ObjectId(statementId), user_id: userId };
+  // First, so that if this fails the statement is still listed and can be deleted again.
+  await CardPayment.deleteMany(statement);
+  const result = await Transaction.deleteMany(statement);
   return result.deletedCount;
 }
 

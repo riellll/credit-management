@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "How Spendwise collects, uses, and protects your data.",
 };
 
-const LAST_UPDATED = "December 22, 2026";
+const LAST_UPDATED = "January 2, 2027";
 const CONTACT_EMAIL = "support@spendwise.app"; // TODO: replace with your real contact email
 
 export default function PrivacyPage() {
@@ -35,7 +35,8 @@ export default function PrivacyPage() {
             <li>
               <strong>Statement data.</strong> When you upload a PDF statement, we extract the text to
               identify transactions (dates, descriptions, and amounts) and store the resulting
-              transaction records associated with your account.
+              transaction records associated with your account. From a credit card statement we also store
+              the date and amount of each payment made to the card.
             </li>
             <li>
               <strong>Onboarding details.</strong> Information you provide during onboarding, such as

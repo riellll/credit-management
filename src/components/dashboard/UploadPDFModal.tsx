@@ -5,9 +5,11 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
+import CardBillQuestion from "@/components/dashboard/CardBillQuestion";
 import DemoUploadNotice from "@/components/dashboard/DemoUploadNotice";
 import StatementCheck, { RowMarks } from "@/components/dashboard/StatementCheck";
 import UploadGuide from "@/components/dashboard/UploadGuide";
+import { isCardPayment, MAX_CARD_PAYMENTS, mergeCardBills, type CardBill } from "@/lib/card-bills";
 import { STATEMENT_TYPES, statementTypeLabel, type StatementType } from "@/lib/transactions";
 import {
   analyzeCsv,
@@ -21,7 +23,7 @@ import {
   type DraftRow,
 } from "@/lib/csv-import";
 import { cutText, MAX_IMPORT_ROWS, MAX_STATEMENT_NAME_LENGTH, rowProblems, type RowProblem } from "@/lib/import-rows";
-import { localToday, OFFLINE_MESSAGE } from "@/lib/utils";
+import { localToday, OFFLINE_MESSAGE, plural } from "@/lib/utils";
 import type { BalanceCheck, ParsedTransaction, SkippedRow } from "@/services/pdf.service";
 
 const SKIP_REASON: Record<SkippedRow["reason"], string> = {
@@ -127,6 +129,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   const [skipped, setSkipped] = useState<SkippedRow[]>([]);
   const [balanceCheck, setBalanceCheck] = useState<BalanceCheck | null>(null);
   const [savedNote, setSavedNote] = useState("");
+  const [cardBills, setCardBills] = useState<CardBill[]>([]);
+  const [cardCheckFailed, setCardCheckFailed] = useState(false);
   const [csv, setCsv] = useState<CsvAnalysis | null>(null);
   const [editingColumns, setEditingColumns] = useState(false);
 
@@ -145,6 +149,8 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
     setBalanceCheck(null);
     setCsv(null);
     setSavedNote("");
+    setCardBills([]);
+    setCardCheckFailed(false);
     setErrorMsg("");
     setState("idle");
     // The source belongs to a file. Carried over, the previous file's choice
@@ -237,10 +243,17 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
   }
 
   const invalidCount = rows.filter((r) => problemsFor(r).length > 0).length;
+  // Saved with a card statement, so that the same payment can be found on a
+  // wallet or bank statement. One without a date cannot be compared.
+  const cardPayments =
+    statementType === "credit_card"
+      ? skipped.filter((r) => r.reason === "payment" && isCardPayment(r)).slice(0, MAX_CARD_PAYMENTS)
+      : [];
+  const canSave = (rows.length > 0 || cardPayments.length > 0) && invalidCount === 0;
 
   async function handleSave() {
     if (!sessionData?.user?.id) return;
-    if (!rows.length || invalidCount > 0) return;
+    if (!canSave) return;
 
     setState("saving");
     setErrorMsg("");
@@ -254,9 +267,12 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
       const source = r.source ?? statementType;
       groups.set(source, [...(groups.get(source) ?? []), r]);
     }
+    if (rows.length === 0) groups.set(statementType, []);
 
     let inserted = 0;
     let duplicates = 0;
+    const bills: CardBill[] = [];
+    let checkFailed = false;
     try {
       for (const [source, group] of groups) {
         const res = await fetch("/api/transactions", {
@@ -273,6 +289,9 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                 ? nameWithSource(statementName.trim() || "Import", source)
                 : statementName || undefined,
             statement_type: source,
+            ...(source === "credit_card" && {
+              card_payments: cardPayments.map(({ date, amount }) => ({ date, amount })),
+            }),
           }),
         }).catch(() => null);
         if (!res) throw new Error(OFFLINE_MESSAGE);
@@ -282,8 +301,14 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
         if (!res.ok) throw new Error(json.error ?? "Save failed");
         inserted += json.transaction?.inserted ?? group.length;
         duplicates += json.transaction?.duplicates ?? 0;
+        if (json.card_bills) bills.push(...json.card_bills);
+        // Without rows the payments were all there was to save, and they may not be.
+        else if (group.length === 0) throw new Error("The card payments could not be saved. Please try again.");
+        else checkFailed = true;
       }
-      const parts = [`${inserted} saved`];
+      setCardBills(mergeCardBills(bills));
+      setCardCheckFailed(checkFailed);
+      const parts = [rows.length > 0 ? `${inserted} saved` : `${plural(cardPayments.length, "card payment")} saved`];
       if (duplicates > 0) parts.push(`${duplicates} already imported`);
       setSavedNote(parts.join(" · "));
       setState("saved");
@@ -297,6 +322,11 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
       setState("parsed");
       if (inserted > 0) await invalidateTransactions(queryClient, sessionData.user.id);
     }
+  }
+
+  async function refreshAfterRemoval() {
+    await invalidateTransactions(queryClient, sessionData?.user?.id);
+    router.refresh();
   }
 
   const isLoading = state === "uploading" || state === "saving";
@@ -377,6 +407,10 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5">
+          {state === "saved" && cardBills.length > 0 && (
+            <CardBillQuestion bills={cardBills} onRemoved={refreshAfterRemoval} />
+          )}
+
           {/* Demo visitors are strangers on the public internet — say plainly
               that this is a throwaway sandbox before they reach for a real
               bank statement. Renders null for everyone else. */}
@@ -629,6 +663,11 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                   {row.balanceMismatch && <strong style={{ fontWeight: 600 }}> · Does not match the printed balance</strong>}
                 </p>
               ))}
+              {state !== "saved" && rows.length === 0 && cardPayments.length > 0 && (
+                <p style={{ fontSize: "12px", color: "var(--text-medium)", marginTop: "6px" }}>
+                  Save this so Spendwise can spot the same payment on a wallet or bank statement. It will not count as spending.
+                </p>
+              )}
             </div>
           )}
 
@@ -797,6 +836,11 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                 {savedNote || "Statement saved successfully!"}
               </p>
             )}
+            {state === "saved" && cardCheckFailed && (
+              <p style={{ fontSize: "12px", color: "var(--text-medium)", marginTop: "4px" }}>
+                Card bills could not be checked. Import this file again to try once more.
+              </p>
+            )}
           </div>
 
           <div className="flex items-center gap-3 ml-auto">
@@ -848,16 +892,16 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
             {(state === "parsed" || state === "saving") && (
               <button
                 onClick={handleSave}
-                disabled={isLoading || rows.length === 0 || invalidCount > 0}
+                disabled={isLoading || !canSave}
                 style={{
                   padding: "8px 18px",
                   fontSize: "13px",
                   fontWeight: 500,
                   color: "#FFFFFF",
-                  backgroundColor: isLoading || rows.length === 0 || invalidCount > 0 ? "#9CA3AF" : "#36B76B",
+                  backgroundColor: isLoading || !canSave ? "#9CA3AF" : "#36B76B",
                   border: "none",
                   borderRadius: "8px",
-                  cursor: isLoading || rows.length === 0 || invalidCount > 0 ? "not-allowed" : "pointer",
+                  cursor: isLoading || !canSave ? "not-allowed" : "pointer",
                   display: "flex",
                   alignItems: "center",
                   gap: "6px",
@@ -867,7 +911,9 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                   ? "Saving…"
                   : invalidCount > 0
                     ? `Fix ${invalidCount} row${invalidCount !== 1 ? "s" : ""} to save`
-                    : `Save ${rows.length} transaction${rows.length !== 1 ? "s" : ""}`}
+                    : rows.length === 0 && cardPayments.length > 0
+                      ? `Save ${plural(cardPayments.length, "card payment")}`
+                      : `Save ${rows.length} transaction${rows.length !== 1 ? "s" : ""}`}
               </button>
             )}
           </div>
