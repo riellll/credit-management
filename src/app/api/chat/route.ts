@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
-import { getTransactionsByUser } from '@/services/transaction.service';
+import { AccountGoneError, getTransactionsByUser } from '@/services/transaction.service';
 import { consumeChatQuota } from '@/services/usage.service';
 import { getUserPlan } from '@/services/payment.service';
 import {
@@ -172,6 +172,9 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    if (error instanceof AccountGoneError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Chat API error:', error);
     return NextResponse.json({ error: 'Failed to get AI response' }, { status: 500 });
   }
@@ -188,9 +191,17 @@ export async function GET() {
     return NextResponse.json({ error: authz.message }, { status: authz.status });
   }
 
-  const plan = await getUserPlan(authz.session.user.id);
-  return NextResponse.json(
-    { provider: chatProviderFor(plan).id },
-    { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
-  );
+  try {
+    const plan = await getUserPlan(authz.session.user.id);
+    return NextResponse.json(
+      { provider: chatProviderFor(plan).id },
+      { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+    );
+  } catch (error) {
+    if (!(error instanceof AccountGoneError)) throw error;
+    return NextResponse.json(
+      { error: error.message },
+      { status: error.status, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+    );
+  }
 }

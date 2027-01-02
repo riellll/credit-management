@@ -5,7 +5,7 @@ import BetterAuthSession from '@/models/BetterAuthSession';
 import Transaction from '@/models/Transaction';
 import ChatUsage from '@/models/ChatUsage';
 import { buildDemoStatements } from '@/lib/demo-fixtures';
-import { buildFingerprint, withOccurrence } from '@/services/transaction.service';
+import { accountGone, buildFingerprint, withOccurrence } from '@/services/transaction.service';
 import { authUserIdFilter } from '@/lib/auth-user-ref';
 import { demoMaxActiveUsers } from '@/lib/demo';
 
@@ -18,8 +18,6 @@ import { demoMaxActiveUsers } from '@/lib/demo';
  */
 
 export type DemoState = {
-  /** False once the user is deleted, which a request already running can meet. */
-  exists: boolean;
   isDemo: boolean;
   expiresAt: Date | null;
 };
@@ -29,22 +27,24 @@ export type DemoState = {
  *
  * Called on every plan lookup, so it reads only the two fields it needs from
  * the primary-key index rather than hydrating the whole user document.
+ *
+ * Throws AccountGoneError when there is no such user, which a request already
+ * running can meet. Answering "not a demo account" would be read as "a real
+ * account", with its higher limits, the paid AI and checkout.
  */
 export async function getDemoState(userId: string): Promise<DemoState> {
   await connectDB();
 
-  if (!Types.ObjectId.isValid(userId)) {
-    return { exists: false, isDemo: false, expiresAt: null };
-  }
+  if (!Types.ObjectId.isValid(userId)) throw accountGone();
 
   const user = await BetterAuthUser.findById(userId)
     .select({ isDemo: 1, demoExpiresAt: 1 })
     .lean();
+  if (!user) throw accountGone();
 
   return {
-    exists: Boolean(user),
-    isDemo: Boolean(user?.isDemo),
-    expiresAt: user?.demoExpiresAt ?? null,
+    isDemo: Boolean(user.isDemo),
+    expiresAt: user.demoExpiresAt ?? null,
   };
 }
 

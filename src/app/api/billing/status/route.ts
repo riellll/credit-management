@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
 import { getBillingStatus } from '@/services/payment.service';
+import { AccountGoneError } from '@/services/transaction.service';
 import { CHAT_LIMITS, PRO_DURATION_DAYS } from '@/lib/plans';
 
 // Plan state changes out of band — a webhook flips a row while the tab sits
@@ -37,6 +38,9 @@ export async function GET() {
       { headers: NO_STORE }
     );
   } catch (error) {
+    if (error instanceof AccountGoneError) {
+      return NextResponse.json({ error: error.message }, { status: error.status, headers: NO_STORE });
+    }
     console.error('Billing status error:', error);
     return NextResponse.json(
       { error: 'Could not load billing status.' },

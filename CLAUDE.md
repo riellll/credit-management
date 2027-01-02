@@ -140,6 +140,8 @@ Public, throwaway sandboxes so the app can be shown to people who have no accoun
 
 The practical consequence is that the cron schedule, not `DEMO_TTL_HOURS`, sets how long anything a visitor uploaded actually persists — roughly TTL + the cron interval. Shorten the schedule in `vercel.json` to tighten it.
 
+**A request can outlive its account.** The session is checked first and the account looked up later, so `getDemoState()` throws `AccountGoneError` when there is no such user, and every plan or limit lookup goes through it. Never answer "not a demo account" there: callers read that as a real account, with its limits, the paid AI and checkout. A route that looks up a plan or limit must turn the error into its 401; `scripts/checks/deleted-account.mjs` covers this.
+
 ### Database Models
 
 There are two user-related model families:

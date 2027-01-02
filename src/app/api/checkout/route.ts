@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
 import { startProCheckout } from '@/services/payment.service';
 import { isDemoUser } from '@/services/demo.service';
+import { AccountGoneError } from '@/services/transaction.service';
 
 export async function POST() {
   try {
@@ -33,6 +34,9 @@ export async function POST() {
 
     return NextResponse.json({ checkoutUrl, checkoutSessionId });
   } catch (error) {
+    if (error instanceof AccountGoneError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error('Checkout error:', error);
     return NextResponse.json(
       { error: 'Could not start checkout. Please try again.' },
