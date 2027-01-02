@@ -3,6 +3,7 @@ import connectDB from '@/lib/mongodb';
 import BetterAuthUser from '@/models/BetterAuthUser';
 import BetterAuthSession from '@/models/BetterAuthSession';
 import BetterAuthAccount from '@/models/BetterAuthAccount';
+import CardPayment from '@/models/CardPayment';
 import ChatUsage from '@/models/ChatUsage';
 import Transaction from '@/models/Transaction';
 import { requireAdmin } from '@/lib/authz';
@@ -51,8 +52,9 @@ export async function DELETE(
     // string that matches nothing — see authUserIdFilter.
     const sessionResult = await BetterAuthSession.collection.deleteMany({ userId: authUserIdFilter(userId) });
 
-    const [transactionResult, counterResult] = await Promise.all([
+    const [transactionResult, cardPaymentResult, counterResult] = await Promise.all([
       Transaction.deleteMany({ user_id: userId }),
+      CardPayment.deleteMany({ user_id: userId }),
       ChatUsage.deleteMany({ user_id: userId }),
     ]);
 
@@ -72,6 +74,7 @@ export async function DELETE(
         sessions: sessionResult.deletedCount,
         accounts: accountResult.deletedCount,
         transactions: transactionResult.deletedCount,
+        cardPayments: cardPaymentResult.deletedCount,
         counters: counterResult.deletedCount,
       },
     });

@@ -287,6 +287,7 @@ async function deletion() {
       const demo = await demoAccount();
       victims.push(demo.id);
       await db.collection("chatusages").insertOne({ user_id: demo.id, period: tag, count: 3, updatedAt: now });
+      await db.collection("cardpayments").insertOne({ user_id: demo.id, date: now, amount: 5000, occurrence: 0, statement_id: new ObjectId(), createdAt: now });
       await db.collection("account").insertOne({ userId: new ObjectId(demo.id), accountId: `${tag}-${demo.id}`, providerId: "google", createdAt: now, updatedAt: now });
       await db.collection("payments").insertOne({
         user_id: demo.id, plan: "pro", checkout_session_id: `${tag}-${demo.id}`, checkout_url: "https://example.invalid", amount: 39900,
@@ -295,18 +296,19 @@ async function deletion() {
       return demo;
     };
     const rows = async (id) => {
-      const [user, sessions, accounts, transactions, counters, payments] = await Promise.all([
+      const [user, sessions, accounts, transactions, cardPayments, counters, payments] = await Promise.all([
         db.collection("user").countDocuments({ _id: new ObjectId(id) }),
         db.collection("session").countDocuments({ userId: new ObjectId(id) }),
         db.collection("account").countDocuments({ userId: new ObjectId(id) }),
         db.collection("transactions").countDocuments({ user_id: id }),
+        db.collection("cardpayments").countDocuments({ user_id: id }),
         countersOf(id),
         db.collection("payments").countDocuments({ user_id: id }),
       ]);
-      return { user, sessions, accounts, transactions, counters, payments };
+      return { user, sessions, accounts, transactions, cardPayments, counters, payments };
     };
     const text = JSON.stringify;
-    const gone = { user: 0, sessions: 0, accounts: 0, transactions: 0, counters: 0, payments: 1 };
+    const gone = { user: 0, sessions: 0, accounts: 0, transactions: 0, cardPayments: 0, counters: 0, payments: 1 };
     const [first, second, other] = await Promise.all([account(), account(), account()]);
     const had = await rows(first.id);
     const secondHad = await rows(second.id);
@@ -349,6 +351,7 @@ async function deletion() {
     await db.collection("payments").deleteMany({ user_id: { $in: victims } });
     await db.collection("chatusages").deleteMany({ $or: [{ period: tag }, { user_id: { $in: victims } }] });
     await db.collection("transactions").deleteMany({ user_id: { $in: victims } });
+    await db.collection("cardpayments").deleteMany({ user_id: { $in: victims } });
     await db.collection("session").deleteMany({ userId: { $in: ids } });
     await db.collection("account").deleteMany({ userId: { $in: ids } });
     await db.collection("user").deleteMany({ _id: { $in: ids } });

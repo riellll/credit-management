@@ -3,6 +3,7 @@ import connectDB from '@/lib/mongodb';
 import BetterAuthUser from '@/models/BetterAuthUser';
 import BetterAuthSession from '@/models/BetterAuthSession';
 import Transaction from '@/models/Transaction';
+import CardPayment from '@/models/CardPayment';
 import ChatUsage from '@/models/ChatUsage';
 import { buildDemoStatements } from '@/lib/demo-fixtures';
 import { accountGone, buildFingerprint, withOccurrence } from '@/services/transaction.service';
@@ -122,9 +123,9 @@ export async function seedDemoWorkspace(
  * stores `session.userId` as an ObjectId while the Mongoose schema says
  * string — see `authUserIdFilter`.
  *
- * Transactions are deleted again after the user. A save that was running can
- * add rows after the first time and still find the user there. From here on it
- * finds no user, and takes its rows back itself.
+ * Transactions and card payments are deleted again after the user. A save that
+ * was running can add some after the first time and still find the user there.
+ * From here on it finds no user, and takes them back itself.
  *
  * The cleanup finds rows only through their user. So if that last delete fails,
  * the user is put back, for the cleanup to try again once it has expired.
@@ -136,12 +137,16 @@ export async function purgeDemoUser(userId: string): Promise<void> {
 
   await Promise.all([
     Transaction.deleteMany({ user_id: userId }),
+    CardPayment.deleteMany({ user_id: userId }),
     ChatUsage.deleteMany({ user_id: userId }),
   ]);
 
   const user = await BetterAuthUser.findOneAndDelete({ _id: userId, isDemo: true }).lean();
   try {
-    await Transaction.deleteMany({ user_id: userId });
+    await Promise.all([
+      Transaction.deleteMany({ user_id: userId }),
+      CardPayment.deleteMany({ user_id: userId }),
+    ]);
   } catch (error) {
     if (user) await BetterAuthUser.collection.insertOne(user);
     throw error;
