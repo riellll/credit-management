@@ -61,9 +61,19 @@ function limitReached({ max, isDemo }: TransactionLimit, held: number): SaveRefu
   );
 }
 
-/** The account was deleted after the session was checked. */
-export function accountGone(): SaveRefusedError {
-  return new SaveRefusedError('This account no longer exists. Please sign in again.', 401);
+/**
+ * The account was deleted after the session was checked. getDemoState() throws
+ * it too, so every route that looks up an account answers with it.
+ */
+export class AccountGoneError extends SaveRefusedError {
+  constructor() {
+    super('This account no longer exists. Please sign in again.', 401);
+    this.name = 'AccountGoneError';
+  }
+}
+
+export function accountGone(): AccountGoneError {
+  return new AccountGoneError();
 }
 
 const DUPLICATE_KEY = 11000;

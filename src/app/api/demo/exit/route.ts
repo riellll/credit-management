@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
 import { isDemoUser, purgeDemoUser } from '@/services/demo.service';
+import { AccountGoneError } from '@/services/transaction.service';
 
 /**
  * Ends a demo sandbox and deletes it immediately.
@@ -35,6 +36,9 @@ export async function POST() {
 
     return NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
+    if (error instanceof AccountGoneError) {
+      return NextResponse.json({ error: error.message }, { status: error.status, headers: { 'Cache-Control': 'no-store' } });
+    }
     console.error('Demo exit error:', error);
     return NextResponse.json({ error: 'Could not end the demo.' }, { status: 500 });
   }

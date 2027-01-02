@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { extractText, parseTransactions } from '@/services/pdf.service';
 import { readBankStatement, readingDeadline, StatementTooLongError, UnreadablePageError } from '@/services/statements';
 import { toUpload } from '@/services/statements/upload';
+import { AccountGoneError } from '@/services/transaction.service';
 import { consumeUploadQuota } from '@/services/usage.service';
 import { requireSession } from '@/lib/authz';
 
@@ -64,6 +65,12 @@ export async function POST(request: NextRequest) {
       { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     );
   } catch (error) {
+    if (error instanceof AccountGoneError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: error.status, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
+      );
+    }
     if (error instanceof StatementTooLongError || error instanceof UnreadablePageError) {
       return NextResponse.json({ error: error.message }, { status: 422 });
     }
