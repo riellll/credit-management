@@ -21,6 +21,7 @@ const PROBLEM_MESSAGES = {
 } as const;
 
 export async function POST(request: NextRequest) {
+  let sent = 0;
   try {
     // The user id always comes from the session, never the request body,
     // to prevent cross-tenant writes.
@@ -51,6 +52,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Send one transaction at a time with existing' }, { status: 400 });
     }
 
+    sent = transactions.length;
     const rows: ManualTxInput[] = [];
     for (const [i, tx] of transactions.entries()) {
       const date = typeof tx?.date === 'string' ? tx.date : '';
@@ -91,6 +93,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }
     console.error('Error saving manual transactions:', error);
-    return NextResponse.json({ error: 'Failed to save transactions' }, { status: 500 });
+    return NextResponse.json({ error: sent === 1 ? 'Failed to save transaction' : 'Failed to save transactions' }, { status: 500 });
   }
 }

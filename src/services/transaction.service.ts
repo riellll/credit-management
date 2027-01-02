@@ -416,10 +416,8 @@ export async function createManualCopy(
   for (let n = 1; taken.has(doc.fingerprint); n++) doc = manualDoc(row, userId, statementId, n);
 
   const [written] = await insertWithinLimit([[doc]], userId, limit);
-  return {
-    groups: [importResultOf([doc], written)],
-    results: written.size > 0 ? [{ status: 'added', existing: held.length + 1 }] : await duplicateResults(userId, [doc]),
-  };
+  if (written.size === 0) return { groups: [], results: await duplicateResults(userId, [doc]) };
+  return { groups: [importResultOf([doc], written)], results: [{ status: 'added', existing: held.length + 1 }] };
 }
 
 export async function deleteStatement(statementId: string, userId: string): Promise<number> {
