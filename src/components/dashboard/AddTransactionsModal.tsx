@@ -1,12 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, TriangleAlert } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { MAX_TITLE_LENGTH } from "@/lib/import-rows";
-import { localToday, OFFLINE_MESSAGE, plural } from "@/lib/utils";
+import { alreadyHave, isEqualRow, saveManualRows, type ManualRow } from "@/lib/manual-transactions";
+import { localToday, plural } from "@/lib/utils";
+import AddAnywayButton from "./AddAnywayButton";
 
 type TxType = "wallet" | "cash";
 
@@ -15,19 +17,34 @@ type Row = {
   description: string;
   amount: string;
   type: TxType;
+  /** Set when the last save skipped this row: how many equal ones the user has. An edit clears it. */
+  existing?: number;
 };
 
-type SaveState = "idle" | "saving" | "done" | "error";
+/** "adding" is one skipped row being added anyway, and "saving" the whole form. */
+type SaveState = "idle" | "saving" | "adding" | "done" | "error";
+
+const toManualRow = (r: Row): ManualRow => ({
+  date: r.date,
+  description: r.description.trim(),
+  amount: Number(r.amount),
+  type: r.type,
+});
+
+const isBlank = (r: Row) => !r.description.trim() && !r.amount.trim();
+
+const addAnywayId = (row: number) => `add-anyway-${row}`;
 
 interface Props {
   onClose: () => void;
   onSaved?: () => void;
 }
 
-/** What a save did. The server skips a row the user already has. */
-function resultMessage(added: number, skipped: number): string {
+/** What a save did. The server skips a row the user already has, and `existing` is how many, for one row. */
+function resultMessage({ added, skipped, existing }: { added: number; skipped: number; existing: number }): string {
   if (!skipped) return `${plural(added, "transaction")} added.`;
-  const match = `you already have ${skipped === 1 ? "a transaction" : "transactions"} with the same date, amount and type.`;
+  const have = skipped > 1 ? "transactions" : existing > 1 ? `${existing} transactions` : "a transaction";
+  const match = `you already have ${have} with the same date, amount and type.`;
   if (!added) return `Nothing was added: ${match}`;
   return `${plural(added, "transaction")} added. ${skipped} ${skipped === 1 ? "was" : "were"} skipped: ${match}`;
 }
@@ -76,10 +93,22 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
   const [state, setState] = useState<SaveState>("idle");
   const [errorMsg, setErrorMsg] = useState("");
-  const [result, setResult] = useState({ added: 0, skipped: 0 });
+  const [result, setResult] = useState({ added: 0, skipped: 0, existing: 0 });
+  // The row that "adding" is about.
+  const [adding, setAdding] = useState<number | null>(null);
+  const statusRef = useRef<HTMLDivElement>(null);
+  // Where the keyboard focus goes after a save: to this row's button, or to the result.
+  const [focus, setFocus] = useState<{ row: number | null } | null>(null);
+
+  // The button that was pressed is gone, or was disabled, and the focus with
+  // it, unless the user has moved on.
+  useEffect(() => {
+    if (!focus || document.activeElement !== document.body) return;
+    (focus.row === null ? statusRef.current : document.getElementById(addAnywayId(focus.row)))?.focus();
+  }, [focus]);
 
   function updateRow(index: number, patch: Partial<Row>) {
-    setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+    setRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...patch, existing: undefined } : r)));
     if (state !== "idle") setState("idle");
   }
 
@@ -97,43 +126,69 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
     // Mirrors the server's rowProblems(): spending is a positive amount.
     (r) => r.date && r.description.trim() && r.amount.trim() && Number(r.amount) > 0 && Number(r.amount) < 1e9
   );
-  const canSave = validRows.length === rows.length && rows.length > 0 && state !== "saving";
+  const busy = state === "saving" || state === "adding";
+  const canSave = validRows.length === rows.length && rows.length > 0 && !busy;
+  // Saving a skipped row again would only skip it again. After a save the empty
+  // row does not count either, but one that is filled in may not be saved yet:
+  // "Add anyway" adds one row and leaves the others.
+  const settled = state === "done" || state === "adding";
+  const showSave = rows.some((r) => r.existing === undefined && !(settled && isBlank(r)));
 
   async function handleSave() {
     if (!canSave || !sessionData?.user?.id) return;
     setState("saving");
     setErrorMsg("");
     try {
-      const payload = rows.map((r) => ({
-        date: r.date,
-        description: r.description.trim(),
-        amount: Number(r.amount),
-        type: r.type,
-      }));
-      const res = await fetch("/api/transactions/manual", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transactions: payload }),
-      }).catch(() => null);
-      if (!res) throw new Error(OFFLINE_MESSAGE);
-      // A host's own error page is not JSON.
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !Array.isArray(json?.results)) throw new Error(json?.error ?? "Save failed");
+      const results = await saveManualRows(rows.map(toManualRow), "Save failed");
       // Added rows leave the form, so saving again cannot send them twice.
       // Skipped ones stay, to show which they are and to be corrected.
-      const skipped = rows.filter((_, i) => json.results[i]?.status !== "added");
+      const skipped = rows.flatMap((r, i) => (results[i].added ? [] : [{ ...r, existing: results[i].existing }]));
       setRows(skipped.length > 0 ? skipped : [emptyRow()]);
-      setResult({ added: rows.length - skipped.length, skipped: skipped.length });
+      setResult({ added: rows.length - skipped.length, skipped: skipped.length, existing: skipped[0]?.existing ?? 0 });
       setState("done");
+      setFocus({ row: null });
       onSaved?.();
     } catch (err) {
       setErrorMsg((err as Error).message);
       setState("error");
     } finally {
-      // Whatever the answer was: a request that failed may still have saved rows.
-      void invalidateTransactions(queryClient, sessionData.user.id);
-      router.refresh(); // keep the analytics server component in sync
+      refreshPages();
     }
+  }
+
+  /** Adds one skipped row although the user has equal ones. */
+  async function handleAddAnyway(index: number) {
+    const row = rows[index];
+    if (busy || row.existing === undefined || !sessionData?.user?.id) return;
+    setState("adding");
+    setAdding(index);
+    setErrorMsg("");
+    try {
+      const sent = toManualRow(row);
+      const [{ added, existing }] = await saveManualRows([sent], "Save failed", row.existing);
+      const left = rows
+        .filter((_, i) => !(added && i === index))
+        // Equal rows in the form say the new number too, as theirs is out of date.
+        .map((r) => (r.existing !== undefined && isEqualRow(toManualRow(r), sent) ? { ...r, existing } : r));
+      setRows(left.length > 0 ? left : [emptyRow()]);
+      setResult({ added: added ? 1 : 0, skipped: added ? 0 : 1, existing });
+      setState("done");
+      setFocus({ row: added ? null : index });
+      onSaved?.();
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+      setState("error");
+      setFocus({ row: index });
+    } finally {
+      setAdding(null);
+      refreshPages();
+    }
+  }
+
+  /** Whatever the answer was: a request that failed may still have saved rows. */
+  function refreshPages() {
+    void invalidateTransactions(queryClient, sessionData?.user?.id);
+    router.refresh(); // keep the analytics server component in sync
   }
 
   return (
@@ -177,6 +232,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
           </div>
           <button
             onClick={onClose}
+            aria-label="Close window"
             style={{ color: "var(--text-tertiary)", background: "none", border: "none", cursor: "pointer", padding: "4px" }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -200,61 +256,83 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
           </div>
 
           {/* Rows. Locked while saving, as the result says what happens to each. */}
-          <fieldset disabled={state === "saving"} className="flex flex-col gap-2 min-w-0">
+          <fieldset disabled={busy} className="flex flex-col gap-2 min-w-0">
             {rows.map((row, i) => (
-              <div key={i} className="flex items-center gap-2">
-                <input
-                  type="date"
-                  value={row.date}
-                  onChange={(e) => updateRow(i, { date: e.target.value })}
-                  style={{ ...inputStyle, width: "130px" }}
-                />
-                <input
-                  type="text"
-                  placeholder="e.g. Groceries"
-                  value={row.description}
-                  maxLength={MAX_TITLE_LENGTH}
-                  onChange={(e) => updateRow(i, { description: e.target.value })}
-                  style={{ ...inputStyle, flex: 1 }}
-                />
-                <input
-                  type="number"
-                  step="0.01"
-                  placeholder="0.00"
-                  value={row.amount}
-                  onChange={(e) => updateRow(i, { amount: e.target.value })}
-                  style={{ ...inputStyle, width: "110px" }}
-                />
-                <select
-                  value={row.type}
-                  onChange={(e) => updateRow(i, { type: e.target.value as TxType })}
-                  style={{ ...selectStyle, width: "120px" }}
-                >
-                  <option value="wallet">Wallet</option>
-                  <option value="cash">Cash</option>
-                </select>
-                <button
-                  onClick={() => removeRow(i)}
-                  disabled={rows.length === 1}
-                  title="Remove row"
-                  style={{
-                    width: "28px",
-                    height: "28px",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    border: "1px solid var(--border-base)",
-                    borderRadius: "8px",
-                    background: "none",
-                    color: rows.length === 1 ? "var(--text-tertiary)" : "#EF4444",
-                    cursor: rows.length === 1 ? "not-allowed" : "pointer",
-                    opacity: rows.length === 1 ? 0.4 : 1,
-                  }}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                  </svg>
-                </button>
+              <div key={i} className="flex flex-col gap-1.5">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="date"
+                    aria-label={`Date, row ${i + 1}`}
+                    value={row.date}
+                    onChange={(e) => updateRow(i, { date: e.target.value })}
+                    style={{ ...inputStyle, width: "130px" }}
+                  />
+                  <input
+                    type="text"
+                    aria-label={`Description, row ${i + 1}`}
+                    placeholder="e.g. Groceries"
+                    value={row.description}
+                    maxLength={MAX_TITLE_LENGTH}
+                    onChange={(e) => updateRow(i, { description: e.target.value })}
+                    style={{ ...inputStyle, flex: 1 }}
+                  />
+                  <input
+                    type="number"
+                    aria-label={`Amount, row ${i + 1}`}
+                    step="0.01"
+                    placeholder="0.00"
+                    value={row.amount}
+                    onChange={(e) => updateRow(i, { amount: e.target.value })}
+                    style={{ ...inputStyle, width: "110px" }}
+                  />
+                  <select
+                    aria-label={`Type, row ${i + 1}`}
+                    value={row.type}
+                    onChange={(e) => updateRow(i, { type: e.target.value as TxType })}
+                    style={{ ...selectStyle, width: "120px" }}
+                  >
+                    <option value="wallet">Wallet</option>
+                    <option value="cash">Cash</option>
+                  </select>
+                  <button
+                    onClick={() => removeRow(i)}
+                    disabled={rows.length === 1}
+                    title="Remove row"
+                    style={{
+                      width: "28px",
+                      height: "28px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      border: "1px solid var(--border-base)",
+                      borderRadius: "8px",
+                      background: "none",
+                      color: rows.length === 1 ? "var(--text-tertiary)" : "#EF4444",
+                      cursor: rows.length === 1 ? "not-allowed" : "pointer",
+                      opacity: rows.length === 1 ? 0.4 : 1,
+                    }}
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                    </svg>
+                  </button>
+                </div>
+                {row.existing !== undefined && (
+                  <div className="flex items-center gap-3 px-1 pb-1.5">
+                    <div className="flex items-start gap-1.5 flex-1 min-w-0" style={{ fontSize: "12px", lineHeight: 1.5, color: "var(--text-primary)" }}>
+                      <TriangleAlert size={14} color="#F4A13A" aria-hidden="true" className="shrink-0 mt-0.5" />
+                      <p id={`${addAnywayId(i)}-why`}>
+                        <span style={{ fontWeight: 600 }}>Not added.</span> {alreadyHave(toManualRow(row), row.existing)}
+                      </p>
+                    </div>
+                    <AddAnywayButton
+                      id={addAnywayId(i)}
+                      describedBy={`${addAnywayId(i)}-why`}
+                      adding={adding === i}
+                      onClick={() => handleAddAnyway(i)}
+                    />
+                  </div>
+                )}
               </div>
             ))}
           </fieldset>
@@ -262,7 +340,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
           {/* Add row */}
           <button
             onClick={addRow}
-            disabled={state === "saving"}
+            disabled={busy}
             className="flex items-center gap-2 mt-3"
             style={{
               fontSize: "13px",
@@ -290,7 +368,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
 
           {/* Always rendered: screen readers only announce text added to a
               status element that was already there. */}
-          <div role="status">
+          <div role="status" ref={statusRef} tabIndex={-1} className="rounded-sm outline-offset-4">
             {state === "done" && (
               <div className="flex items-start gap-2" style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--text-primary)" }}>
                 {result.added > 0 ? (
@@ -298,7 +376,7 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                 ) : (
                   <TriangleAlert size={16} color="#F4A13A" aria-hidden="true" className="shrink-0 mt-0.5" />
                 )}
-                <p>{resultMessage(result.added, result.skipped)}</p>
+                <p>{resultMessage(result)}</p>
               </div>
             )}
           </div>
@@ -326,9 +404,9 @@ export default function AddTransactionsModal({ onClose, onSaved }: Props) {
                 cursor: "pointer",
               }}
             >
-              {state === "done" ? "Close" : "Cancel"}
+              {showSave ? "Cancel" : "Close"}
             </button>
-            {state !== "done" && (
+            {showSave && (
               <button
                 onClick={handleSave}
                 disabled={!canSave}

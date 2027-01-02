@@ -6,8 +6,10 @@ import { TriangleAlert } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { useQueryClient, invalidateTransactions } from "@/hooks/useTransactions";
 import { useAIChat } from "./ai/AIChatContext";
+import AddAnywayButton from "./AddAnywayButton";
 import { MAX_MESSAGE_CHARS } from "@/lib/chat-limits";
-import { localToday, OFFLINE_MESSAGE } from "@/lib/utils";
+import { alreadyHave, isEqualRow, saveManualRows, type ManualRow } from "@/lib/manual-transactions";
+import { localToday } from "@/lib/utils";
 
 type ChatContentBlock =
   | { type: "text"; text: string }
@@ -16,18 +18,14 @@ type ChatContentBlock =
 type ApiContent = string | ChatContentBlock[];
 type ApiMessage = { role: "user" | "assistant"; content: ApiContent };
 
-type ProposedTransaction = {
-  date: string;
-  description: string;
-  amount: number;
-  type: "wallet" | "cash";
-};
-
 type ProposalState = {
-  data: ProposedTransaction;
+  data: ManualRow;
   // "duplicate": the server left it out, because the user already has one with
   // the same date, amount and source. Editing the card makes it pending again.
   status: "pending" | "saving" | "saved" | "duplicate" | "error";
+  // How many equal transactions the user has. Set only while the card says "Not
+  // added": from "duplicate" on, and also while it is being added anyway.
+  existing?: number;
   error?: string;
 };
 
@@ -59,11 +57,11 @@ const INITIAL_MESSAGES: Message[] = [
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB
-const VALID_TX_TYPES: ProposedTransaction["type"][] = ["wallet", "cash"];
+const VALID_TX_TYPES: ManualRow["type"][] = ["wallet", "cash"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Coerces the model's raw tool_use input into a safe, well-typed proposal. Returns null if unusable. */
-function normalizeProposal(raw: unknown): ProposedTransaction | null {
+function normalizeProposal(raw: unknown): ManualRow | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
 
@@ -72,14 +70,15 @@ function normalizeProposal(raw: unknown): ProposedTransaction | null {
 
   const description = typeof r.description === "string" && r.description.trim() ? r.description.trim() : "Expense";
   const date = typeof r.date === "string" && DATE_RE.test(r.date) ? r.date : localToday();
-  const type = VALID_TX_TYPES.includes(r.type as ProposedTransaction["type"])
-    ? (r.type as ProposedTransaction["type"])
+  const type = VALID_TX_TYPES.includes(r.type as ManualRow["type"])
+    ? (r.type as ManualRow["type"])
     : "cash";
 
   return { date, description, amount, type };
 }
 
 const cardId = (messageIndex: number, proposalIndex: number) => `proposal-${messageIndex}-${proposalIndex}`;
+const addAnywayId = (card: string) => `${card}-add-anyway`;
 
 export default function AIAssistantPanel() {
   const { isOpen, close } = useAIChat();
@@ -96,8 +95,13 @@ export default function AIAssistantPanel() {
   // Goes up when the conversation grows. Cards change `messages` too, and
   // scrolling for those would hide the card the user is working on.
   const [growth, setGrowth] = useState(0);
-  // The cards the last save did not add, and whether to put the keyboard focus there.
-  const [notAdded, setNotAdded] = useState<{ messageIndex: number; cards: number[]; focus: boolean } | null>(null);
+  // The cards to show after the last save, and where in the first one the
+  // keyboard focus goes.
+  const [toShow, setToShow] = useState<{
+    messageIndex: number;
+    cards: number[];
+    focus: "description" | "add anyway" | "result" | null;
+  } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Which model answers this account. Only demo sandboxes can be on Gemini's
@@ -124,25 +128,37 @@ export default function AIAssistantPanel() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [growth]);
 
-  // The reason is no use out of sight, so make sure one of the cards shows it.
+  // The reason is no use out of sight, and neither is the button to add it
+  // anyway, so make sure that one of the cards is in view.
   useEffect(() => {
-    if (!notAdded) return;
+    if (!toShow) return;
     const feed = feedRef.current?.getBoundingClientRect();
-    const cards = notAdded.cards
-      .map((pi) => document.getElementById(cardId(notAdded.messageIndex, pi)))
+    const cards = toShow.cards
+      .map((pi) => document.getElementById(cardId(toShow.messageIndex, pi)))
       .filter((el) => el !== null);
     if (!feed || cards.length === 0) return; // closed while saving
 
-    // "Confirm" is gone, and the focus with it, unless the user has moved on.
-    if (notAdded.focus && document.activeElement === document.body) cards[0].querySelector("input")?.focus();
+    // The button that was pressed is gone, or was disabled, and the focus with
+    // it, unless the user has moved on.
+    if (toShow.focus && document.activeElement === document.body) {
+      const target = {
+        description: cards[0].querySelector("input"),
+        "add anyway": document.getElementById(addAnywayId(cards[0].id)),
+        result: cards[0].querySelector<HTMLElement>('[role="status"]'),
+      }[toShow.focus];
+      target?.focus();
+    }
 
-    const notices = cards.map((el) => el.querySelector('[role="alert"]') ?? el.querySelector('[role="status"]') ?? el);
-    const inView = notices.some((el) => {
+    // Of a card that is too tall, for example with a phone's keyboard open, the message.
+    const parts = cards.map((el) =>
+      el.offsetHeight <= feed.height ? el : el.querySelector('[role="alert"]') ?? el.querySelector('[role="status"]') ?? el
+    );
+    const inView = parts.some((el) => {
       const { top, bottom } = el.getBoundingClientRect();
       return top >= feed.top && bottom <= feed.bottom;
     });
-    if (!inView) notices[0].scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [notAdded]);
+    if (!inView) parts[0].scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [toShow]);
 
   // Cards are tracked by position, so while one is saving nothing may be
   // removed: the result would land on another card.
@@ -305,7 +321,7 @@ export default function AIAssistantPanel() {
   const updateProposalField = (
     messageIndex: number,
     proposalIndex: number,
-    field: keyof ProposedTransaction,
+    field: keyof ManualRow,
     value: string
   ) => {
     setMessages((prev) => {
@@ -322,7 +338,11 @@ export default function AIAssistantPanel() {
         data[field] = value;
       }
       target.data = data;
-      if (target.status === "duplicate") target.status = "pending";
+      if (target.status === "duplicate") {
+        target.status = "pending";
+        target.existing = undefined;
+        target.error = undefined;
+      }
       proposals[proposalIndex] = target;
       msg.proposals = proposals;
       next[messageIndex] = msg;
@@ -334,7 +354,7 @@ export default function AIAssistantPanel() {
     messageIndex: number,
     proposalIndex: number,
     status: ProposalState["status"],
-    error?: string
+    { existing, error }: Pick<ProposalState, "existing" | "error"> = {}
   ) => {
     setMessages((prev) => {
       // A reply that broke off while a card was saving has no cards any more.
@@ -342,11 +362,17 @@ export default function AIAssistantPanel() {
       const next = [...prev];
       const msg = { ...next[messageIndex] };
       const proposals = [...(msg.proposals ?? [])];
-      proposals[proposalIndex] = { ...proposals[proposalIndex], status, error };
+      proposals[proposalIndex] = { ...proposals[proposalIndex], status, existing, error };
       msg.proposals = proposals;
       next[messageIndex] = msg;
       return next;
     });
+  };
+
+  /** Whatever the answer was: a request that failed may still have saved rows. */
+  const refreshPages = () => {
+    void invalidateTransactions(queryClient, sessionData?.user?.id);
+    router.refresh(); // keep the analytics server component in sync
   };
 
   /** Saves these cards in one request. Each one then shows its own result. */
@@ -354,12 +380,12 @@ export default function AIAssistantPanel() {
     const proposals = messages[messageIndex]?.proposals ?? [];
 
     // Flag any invalid amounts inline and leave them out of the batch — the rest still save.
-    const toSave: { i: number; data: ProposedTransaction }[] = [];
+    const toSave: { i: number; data: ManualRow }[] = [];
     for (const i of proposalIndexes) {
       const p = proposals[i];
       if (!p || !canConfirm(p)) continue;
       if (!Number.isFinite(p.data.amount) || p.data.amount <= 0) {
-        setProposalStatus(messageIndex, i, "error", "Enter a valid amount.");
+        setProposalStatus(messageIndex, i, "error", { error: "Enter a valid amount." });
       } else {
         toSave.push({ i, data: p.data });
       }
@@ -370,26 +396,47 @@ export default function AIAssistantPanel() {
 
     const failed = toSave.length === 1 ? "Failed to save transaction" : "Failed to save transactions";
     try {
-      const res = await fetch("/api/transactions/manual", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ transactions: toSave.map((t) => t.data) }),
-      }).catch(() => null);
-      if (!res) throw new Error(OFFLINE_MESSAGE);
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !Array.isArray(data?.results)) throw new Error(data?.error || failed);
-      const wasAdded = (n: number) => data.results[n]?.status === "added";
-      toSave.forEach(({ i }, n) => setProposalStatus(messageIndex, i, wasAdded(n) ? "saved" : "duplicate"));
-      const cards = toSave.filter((_, n) => !wasAdded(n)).map(({ i }) => i);
-      if (cards.length > 0) setNotAdded({ messageIndex, cards, focus: focusSkipped });
+      const results = await saveManualRows(toSave.map((t) => t.data), failed);
+      toSave.forEach(({ i }, n) => {
+        const { added, existing } = results[n];
+        setProposalStatus(messageIndex, i, added ? "saved" : "duplicate", added ? {} : { existing });
+      });
+      const cards = toSave.filter((_, n) => !results[n].added).map(({ i }) => i);
+      if (cards.length > 0) setToShow({ messageIndex, cards, focus: focusSkipped ? "description" : null });
     } catch (err) {
       const message = err instanceof Error ? err.message : failed;
-      toSave.forEach(({ i }) => setProposalStatus(messageIndex, i, "error", message));
-      setNotAdded({ messageIndex, cards: toSave.map(({ i }) => i), focus: false });
+      toSave.forEach(({ i }) => setProposalStatus(messageIndex, i, "error", { error: message }));
+      setToShow({ messageIndex, cards: toSave.map(({ i }) => i), focus: null });
     } finally {
-      // Whatever the answer was: a request that failed may still have saved rows.
-      void invalidateTransactions(queryClient, sessionData?.user?.id);
-      router.refresh(); // keep the analytics server component in sync
+      refreshPages();
+    }
+  };
+
+  /** Adds the transaction of a card that was not added, although the user has equal ones. */
+  const addAnyway = async (messageIndex: number, proposalIndex: number) => {
+    const proposal = messages[messageIndex]?.proposals?.[proposalIndex];
+    if (proposal?.status !== "duplicate" || proposal.existing === undefined) return;
+    const { data, existing: told } = proposal;
+
+    setProposalStatus(messageIndex, proposalIndex, "saving", { existing: told });
+    const failed = "Failed to save transaction";
+    try {
+      const [{ added, existing }] = await saveManualRows([data], failed, told);
+      setProposalStatus(messageIndex, proposalIndex, added ? "saved" : "duplicate", added ? {} : { existing });
+      // Other cards for an equal transaction say the new number too, as theirs is out of date.
+      setMessages((prev) =>
+        prev.map((m) => ({
+          ...m,
+          proposals: m.proposals?.map((p) => (p.status === "duplicate" && isEqualRow(p.data, data) ? { ...p, existing } : p)),
+        }))
+      );
+      setToShow({ messageIndex, cards: [proposalIndex], focus: added ? "result" : "add anyway" });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : failed;
+      setProposalStatus(messageIndex, proposalIndex, "duplicate", { existing: told, error: message });
+      setToShow({ messageIndex, cards: [proposalIndex], focus: "add anyway" });
+    } finally {
+      refreshPages();
     }
   };
 
@@ -585,17 +632,13 @@ export default function AIAssistantPanel() {
                           }}
                         >
                           {/* One element whatever the status, so screen readers announce the change. */}
-                          <div role="status" style={{ marginBottom: "8px" }}>
-                            {proposal.status === "duplicate" ? (
+                          <div role="status" tabIndex={-1} className="rounded-sm outline-offset-4" style={{ marginBottom: "8px" }}>
+                            {proposal.existing !== undefined ? (
                               <div className="flex items-start gap-1.5" style={{ fontSize: "12px", lineHeight: 1.5, color: "var(--text-primary)" }}>
                                 <TriangleAlert size={14} color="#F4A13A" aria-hidden="true" className="shrink-0 mt-0.5" />
                                 <div>
                                   <p style={{ fontWeight: 600 }}>Not added</p>
-                                  <p>
-                                    You already have a ₱
-                                    {proposal.data.amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{" "}
-                                    {proposal.data.type} transaction on this date.
-                                  </p>
+                                  <p id={`${cardId(i, pi)}-why`}>{alreadyHave(proposal.data, proposal.existing)}</p>
                                 </div>
                               </div>
                             ) : (
@@ -650,13 +693,21 @@ export default function AIAssistantPanel() {
                             </div>
                           </div>
 
-                          {proposal.status === "error" && (
+                          {proposal.error && (
                             <p role="alert" style={{ fontSize: "12px", lineHeight: 1.5, color: "#EF4444", marginTop: "6px" }}>{proposal.error}</p>
                           )}
 
                           {proposal.status !== "saved" && (
                             <div className="flex gap-1.5 mt-2.5">
-                              {proposal.status !== "duplicate" && (
+                              {proposal.existing !== undefined ? (
+                                <AddAnywayButton
+                                  id={addAnywayId(cardId(i, pi))}
+                                  describedBy={`${cardId(i, pi)}-why`}
+                                  adding={proposal.status === "saving"}
+                                  onClick={() => addAnyway(i, pi)}
+                                  className="flex-1"
+                                />
+                              ) : (
                                 <button
                                   // `detail` is 0 for a keyboard or screen reader. After a tap,
                                   // focusing a field would open the phone's keyboard over the message.

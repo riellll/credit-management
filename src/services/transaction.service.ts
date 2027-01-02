@@ -262,78 +262,162 @@ export type ManualTxInput = {
   type: ManualTxType;
 };
 
-/** `duplicate`: not written, because this user already holds an identical row. */
-export type ManualRowStatus = 'added' | 'duplicate';
+/**
+ * `duplicate`: not written, because this user already holds an identical row.
+ * `existing` is how many of those there are now. It comes with every duplicate,
+ * and with a row that createManualCopy() added.
+ */
+export type ManualRowResult = { status: 'added' | 'duplicate'; existing?: number };
+
+type ManualSave = { groups: ImportResult[]; results: ManualRowResult[] };
+
+function manualDoc(
+  row: ManualTxInput,
+  userId: string,
+  statementId: Types.ObjectId,
+  occurrence: number
+): NewTransaction {
+  const date = new Date(row.date);
+  const amount = Math.abs(row.amount);
+  return {
+    user_id: userId,
+    date,
+    amount,
+    description: row.description,
+    type: row.type,
+    statement_id: statementId,
+    statement_name: `Manual — ${row.date}`,
+    fingerprint: buildFingerprint(date, amount, row.type, occurrence),
+  };
+}
+
+/** One new statement, of which the rows with a fingerprint in `written` were saved. */
+function importResultOf(docs: NewTransaction[], written: Set<string>): ImportResult {
+  return {
+    id: docs[0].statement_id.toString(),
+    transaction_name: docs[0].statement_name,
+    inserted: written.size,
+    duplicates: docs.length - written.size,
+  };
+}
+
+/** What buildFingerprint() hashes, without the occurrence. Equal rows share it. */
+function identityOf({ date, amount, type }: Pick<ITransaction, 'date' | 'amount' | 'type'>): string {
+  return `${date.toISOString().split('T')[0]}|${amount.toFixed(2)}|${type}`;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The fingerprints of the rows this user holds that equal one of `docs`, by identity. */
+async function findEqualRows(userId: string, docs: NewTransaction[]): Promise<Map<string, string[]>> {
+  const found = new Map<string, string[]>(docs.map((doc) => [identityOf(doc), []]));
+  if (!docs.length) return found;
+
+  const rows = await Transaction.find({
+    user_id: userId,
+    $or: docs.map(({ date, amount, type }) => ({
+      date: { $gte: date, $lt: new Date(date.getTime() + DAY_MS) },
+      // Fingerprints round to centavos, and a stored amount may have more decimals.
+      amount: { $gte: amount - 0.01, $lte: amount + 0.01 },
+      type,
+    })),
+  })
+    .select('date amount type fingerprint')
+    .lean();
+  for (const row of rows) found.get(identityOf(row))?.push(row.fingerprint);
+  return found;
+}
+
+/**
+ * The result of each duplicate, for after a save. By then the new rows are
+ * stored, so when the count fails it must not turn the answer into an error. A
+ * duplicate always has at least one equal row.
+ */
+async function duplicateResults(userId: string, docs: NewTransaction[]): Promise<ManualRowResult[]> {
+  const equal = await findEqualRows(userId, docs).catch((error) => {
+    console.error('Error counting equal transactions:', error);
+    return new Map<string, string[]>();
+  });
+  return docs.map((doc) => ({
+    status: 'duplicate',
+    existing: Math.max(1, equal.get(identityOf(doc))?.length ?? 1),
+  }));
+}
 
 // Manual entries are grouped by their own date (+ type, since a statement group
 // carries a single type). Each distinct group becomes its own statement.
-// `rowStatuses` has one entry per row, in the order given: only the insert knows
+// `results` has one entry per row, in the order given: only the insert knows
 // which of several rows was rejected, so callers must not work it out themselves.
 export async function createManualTransactions(
   rows: ManualTxInput[],
   userId: string,
   limit: TransactionLimit
-): Promise<{ groups: ImportResult[]; rowStatuses: ManualRowStatus[] }> {
+): Promise<ManualSave> {
   await connectDB();
 
-  const groups = new Map<
-    string,
-    { statementId: Types.ObjectId; name: string; rows: (ManualTxInput & { position: number })[] }
-  >();
-
+  const groups = new Map<string, { row: ManualTxInput; position: number }[]>();
   for (const [position, row] of rows.entries()) {
     const key = `${row.date}__${row.type}`;
-    if (!groups.has(key)) {
-      groups.set(key, {
-        statementId: new Types.ObjectId(),
-        name: `Manual — ${row.date}`,
-        rows: [],
-      });
-    }
-    groups.get(key)!.rows.push({ ...row, position });
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push({ row, position });
   }
 
-  const statements = [...groups.values()].map((group) => ({
-    group,
-    docs: withOccurrence(
-      group.rows,
-      (r) => `${r.date}|${Math.abs(r.amount).toFixed(2)}|${r.type}`
-    ).map(({ row, occurrence }) => {
-      const date = new Date(row.date);
-      const amount = Math.abs(row.amount);
-      return {
-        user_id: userId,
-        date,
-        amount,
-        description: row.description,
-        type: row.type,
-        statement_id: group.statementId,
-        statement_name: group.name,
-        fingerprint: buildFingerprint(date, amount, row.type, occurrence),
-      };
-    }),
-  }));
+  const statements = [...groups.values()].map((group) => {
+    const statementId = new Types.ObjectId();
+    return withOccurrence(
+      group,
+      ({ row }) => `${row.date}|${Math.abs(row.amount).toFixed(2)}|${row.type}`
+    ).map(({ row: { row, position }, occurrence }) => ({
+      position,
+      doc: manualDoc(row, userId, statementId, occurrence),
+    }));
+  });
 
-  const writtenSets = await insertWithinLimit(statements.map(({ docs }) => docs), userId, limit);
+  const docs = statements.map((statement) => statement.map(({ doc }) => doc));
+  const written = await insertWithinLimit(docs, userId, limit);
 
-  const results: ImportResult[] = [];
-  const rowStatuses: ManualRowStatus[] = [];
+  const results: ManualRowResult[] = rows.map(() => ({ status: 'added' }));
+  const skipped = statements.flatMap((statement, n) => statement.filter(({ doc }) => !written[n].has(doc.fingerprint)));
+  const duplicates = await duplicateResults(userId, skipped.map(({ doc }) => doc));
+  skipped.forEach(({ position }, i) => { results[position] = duplicates[i]; });
 
-  for (const [n, { group, docs }] of statements.entries()) {
-    const written = writtenSets[n];
-    docs.forEach((doc, i) => {
-      rowStatuses[group.rows[i].position] = written.has(doc.fingerprint) ? 'added' : 'duplicate';
-    });
+  return { groups: docs.map((statement, n) => importResultOf(statement, written[n])), results };
+}
 
-    results.push({
-      id: group.statementId.toString(),
-      transaction_name: group.name,
-      inserted: written.size,
-      duplicates: docs.length - written.size,
-    });
+/**
+ * Adds one more row that equals rows this user already holds, for a second real
+ * purchase. `existing` is how many of those the user was told about. With more
+ * than that by now, one was added since, perhaps by this same request sent
+ * before, so it is a duplicate again.
+ *
+ * The row takes the lowest free occurrence, which is what an import of the same
+ * rows counts from. Importing an export or the statement later then still
+ * matches every row. Two requests that arrive together find the same number
+ * free, and the unique index lets one of them have it. The other must not look
+ * for the next number, or one press could add two rows.
+ */
+export async function createManualCopy(
+  row: ManualTxInput,
+  userId: string,
+  limit: TransactionLimit,
+  existing: number
+): Promise<ManualSave> {
+  await connectDB();
+
+  const statementId = new Types.ObjectId();
+  const first = manualDoc(row, userId, statementId, 0);
+  const held = (await findEqualRows(userId, [first])).get(identityOf(first)) ?? [];
+  if (held.length > existing) {
+    return { groups: [], results: [{ status: 'duplicate', existing: held.length }] };
   }
 
-  return { groups: results, rowStatuses };
+  const taken = new Set(held);
+  let doc = first;
+  for (let n = 1; taken.has(doc.fingerprint); n++) doc = manualDoc(row, userId, statementId, n);
+
+  const [written] = await insertWithinLimit([[doc]], userId, limit);
+  if (written.size === 0) return { groups: [], results: await duplicateResults(userId, [doc]) };
+  return { groups: [importResultOf([doc], written)], results: [{ status: 'added', existing: held.length + 1 }] };
 }
 
 export async function deleteStatement(statementId: string, userId: string): Promise<number> {
