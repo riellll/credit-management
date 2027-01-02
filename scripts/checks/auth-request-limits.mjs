@@ -36,26 +36,42 @@ const same = (name, got, want) => check(name, JSON.stringify(got) === JSON.strin
  * wait for the rest can answer.
  */
 async function send(path, options) {
-  const answer = await sendOnce(path, options);
+  const answer = await sendAgainAfterReset(path, options);
   // Next.js sends an address that ends in a slash on to the one without it.
-  return answer.status === 308 ? sendOnce(new URL(answer.location, BASE).pathname, options) : answer;
+  return answer.status === 308 ? sendAgainAfterReset(new URL(answer.location, BASE).pathname, options) : answer;
 }
+/** A reset says nothing about the answer, so the request is sent once more. A second reset is an error. */
+const sendAgainAfterReset = (path, options) =>
+  sendOnce(path, options).catch((error) => {
+    if (error.code !== "ECONNRESET") throw error;
+    return sendOnce(path, options);
+  });
 function sendOnce(path, { method = "POST", cookie = "", body = "{}", chunked = false, unfinished = false } = {}) {
-  const headers = { origin: BASE, cookie };
+  // Without keep-alive, the app closes the connection right after an answer. When it
+  // has not read the whole request, that is a reset, which can overtake the answer.
+  const headers = { origin: BASE, cookie, connection: "keep-alive" };
   if (method === "POST") headers["content-type"] = "application/json";
   if (method === "POST" && !chunked) headers["content-length"] = Buffer.byteLength(body);
   return new Promise((resolve, reject) => {
     const request = http.request(BASE + path, { method, headers, agent: false });
-    const timer = setTimeout(() => { request.destroy(); resolve({ status: "no answer" }); }, 15_000);
-    request.on("error", (error) => { clearTimeout(timer); reject(error); });
+    const timer = setTimeout(() => done(resolve, { status: "no answer" }), 15_000);
+    const done = (settle, value) => { clearTimeout(timer); settle(value); request.destroy(); };
+    const fail = (error) => done(reject, error);
+    request.on("error", fail);
     request.on("response", async (response) => {
-      let text = "";
-      for await (const part of response.setEncoding("utf8")) text += part;
-      clearTimeout(timer);
-      request.destroy();
-      let json = text;
-      try { json = JSON.parse(text); } catch { /* not JSON, so shown as it is */ }
-      resolve({ status: response.statusCode, body: json, location: response.headers.location, cookies: response.headers["set-cookie"] ?? [] });
+      response.on("error", fail);
+      const { statusCode: status, headers } = response;
+      // Not read to the end, as the connection can close before that.
+      if (status === 308) return done(resolve, { status, location: headers.location });
+      try {
+        let text = "";
+        for await (const part of response.setEncoding("utf8")) text += part;
+        let json = text;
+        try { json = JSON.parse(text); } catch { /* not JSON, so shown as it is */ }
+        done(resolve, { status, body: json, cookies: headers["set-cookie"] ?? [] });
+      } catch (error) {
+        fail(error);
+      }
     });
     if (method !== "POST") return request.end();
     const bytes = Buffer.from(body);
@@ -175,15 +191,12 @@ async function signingIn() {
   const state = url?.searchParams.get("state");
   if (usable && state) await collection("verification").deleteMany({ identifier: { $regex: state.replace(/\W/g, "\\$&") } });
 
-  // Signing out leaves the demo account behind, and only the database can delete it then.
+  // Signing out leaves the demo account behind, and only the database can delete it at the end.
   if (!usable) return skip("Signing out ends the session");
   const { id, cookie } = await demoAccount();
   same("A demo account is signed in", (await sessionOf(cookie))?.user?.id, id);
   same("Signing out is accepted", (await send("/api/auth/sign-out", { cookie })).status, 200);
   same("and ends the session", await sessionOf(cookie), null);
-  await collection("transactions").deleteMany({ user_id: id });
-  const { deletedCount } = await collection("user").deleteOne({ _id: new ObjectId(id), isDemo: true });
-  if (deletedCount) open.delete(id);
 }
 
 try {
@@ -193,6 +206,11 @@ try {
   for (const [id, cookie] of open) {
     const ended = await send("/api/demo/exit", { cookie }).catch(() => null);
     if (ended?.status === 200) open.delete(id);
+    if (ended?.status === 200 || !usable) continue;
+    await collection("session").deleteMany({ userId: new ObjectId(id) });
+    await collection("transactions").deleteMany({ user_id: id });
+    const { deletedCount } = await collection("user").deleteOne({ _id: new ObjectId(id), isDemo: true });
+    if (deletedCount) open.delete(id);
   }
   same("No demo account is left", open.size, 0);
   if (usable) await collection("verification").deleteMany({ value: { $regex: MARKER } });
