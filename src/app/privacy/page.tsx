@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "How Spendwise collects, uses, and protects your data.",
 };
 
-const LAST_UPDATED = "December 22, 2026";
+const LAST_UPDATED = "January 2, 2027";
 const CONTACT_EMAIL = "support@spendwise.app"; // TODO: replace with your real contact email
 
 export default function PrivacyPage() {
