@@ -59,6 +59,8 @@ Do not add DB calls back into middleware. It previously validated the session an
 
 The auth server is configured in [src/lib/auth.ts](src/lib/auth.ts), and the client helper in [src/lib/auth-client.ts](src/lib/auth-client.ts). The route handler at `src/app/api/auth/[...all]/route.ts` proxies all OAuth callbacks.
 
+**The library stores some of what it is sent without a limit**, and `sign-in/social` does so without an account. So that route handler refuses a `POST` body over 8 KB with a 413 before the library sees it, counting the bytes because the declared size can be missing. `update-user` is switched off with `disabledPaths` and answers 404: a page to edit a profile needs its own route with limits, like onboarding has. `scripts/checks/auth-request-limits.mjs` covers both.
+
 ### Authorization Convention (IMPORTANT)
 
 The middleware only checks that a session cookie *exists*, and does not run on `/api` at all. It does **not** do per-resource authorization. Any API route that reads or mutates data must enforce access itself using the helpers in [src/lib/authz.ts](src/lib/authz.ts):
