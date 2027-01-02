@@ -1,6 +1,5 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { getSession } from "@/lib/authz";
 import { demoEnabled } from "@/lib/demo";
 import DemoStarter from "./DemoStarter";
 
@@ -19,7 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function DemoPage() {
   if (!demoEnabled()) redirect("/login");
 
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getSession();
   if (session) redirect("/");
 
   return <DemoStarter />;

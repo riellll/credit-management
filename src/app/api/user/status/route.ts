@@ -1,29 +1,21 @@
 import { NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
-import { headers } from 'next/headers';
+import { requireSession } from '@/lib/authz';
 import connectDB from '@/lib/mongodb';
 import BetterAuthUser from '@/models/BetterAuthUser';
 
 export async function GET() {
   try {
-    // Get session from Better Auth
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-
-    if (!session) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+    const authz = await requireSession();
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.message }, { status: authz.status });
     }
 
     // Connect to MongoDB
     await connectDB();
 
     // Get user from Better Auth's user collection using Mongoose model
-    // session.user.id is a string representation of the ObjectId
-    const user = await BetterAuthUser.findById(session.user.id);
+    // The session's user id is a string representation of the ObjectId
+    const user = await BetterAuthUser.findById(authz.session.user.id);
 
     if (!user) {
       return NextResponse.json(

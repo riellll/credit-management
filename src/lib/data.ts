@@ -1,5 +1,4 @@
-import { auth } from "@/lib/auth";
-import { headers } from "next/headers";
+import { getSession } from "@/lib/authz";
 import { getTransactionsByUser } from "@/services/transaction.service";
 import type { StatementGroup } from "@/services/transaction.service";
 
@@ -9,7 +8,7 @@ import type { StatementGroup } from "@/services/transaction.service";
  * Returns null if the user is not authenticated.
  */
 export async function getTransactions(): Promise<StatementGroup[] | null> {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getSession();
   if (!session) return null;
 
   const statements = await getTransactionsByUser(session.user.id);

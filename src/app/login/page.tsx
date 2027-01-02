@@ -1,6 +1,5 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { auth } from "@/lib/auth";
+import { getSession } from "@/lib/authz";
 import { demoEnabled } from "@/lib/demo";
 import LoginForm from "./LoginForm";
 
@@ -18,7 +17,7 @@ export const dynamic = "force-dynamic";
  * a *validated* session — middleware only sees whether a cookie is present.
  */
 export default async function LoginPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getSession();
   if (session) redirect("/");
 
   return <LoginForm demoAvailable={demoEnabled()} />;

@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
-import { headers } from 'next/headers';
 import { requireSession } from '@/lib/authz';
 import { createTransactions, getTransactionsByUser, deleteStatement, deleteTransaction, SaveRefusedError } from '@/services/transaction.service';
 import { transactionLimitFor } from '@/services/usage.service';
@@ -101,11 +99,11 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const session = await auth.api.getSession({ headers: await headers() });
-
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authz = await requireSession();
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.message }, { status: authz.status });
     }
+    const { session } = authz;
 
     const body = await request.json() as { type: 'statement'; statement_id: string } | { type: 'transaction'; transaction_id: string };
 
@@ -131,13 +129,12 @@ export async function DELETE(request: NextRequest) {
 
 export async function GET() {
   try {
-    const session = await auth.api.getSession({ headers: await headers() });
-
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    const authz = await requireSession();
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.message }, { status: authz.status });
     }
 
-    const transactions = await getTransactionsByUser(session.user.id);
+    const transactions = await getTransactionsByUser(authz.session.user.id);
 
     // Per-user data that changes on every upload or delete. With no explicit
     // directive the browser may heuristically cache this 200 and keep serving
