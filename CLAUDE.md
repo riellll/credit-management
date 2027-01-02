@@ -76,7 +76,7 @@ Both helpers return `{ ok: false, status, message }` on failure — return that 
 
 ### Deleting a User
 
-`DELETE /api/user/delete/[userId]` (admin only) removes the user's sessions, transactions, AI/upload counters and login records, then the user. The user goes last so a failure part-way can be retried. **Payments are kept on purpose**: a PayMongo refund needs the row, and it is the only record of the sale. An id with no user must keep returning success, because that is how rows left behind by older deletions get cleared.
+`DELETE /api/user/delete/[userId]` (admin only) removes the user's sessions, transactions, card payments, AI/upload counters and login records, then the user. The user goes last so a failure part-way can be retried. **Payments for Pro are kept on purpose**: a PayMongo refund needs the row, and it is the only record of the sale. An id with no user must keep returning success, because that is how rows left behind by older deletions get cleared.
 
 ### Response Caching Convention (IMPORTANT)
 
@@ -108,6 +108,7 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `verify-upload-flow.mjs` | Regression suite for PDF imports — 28 checks against five real statements, listed in a gitignored `scripts/upload-cases.local.json` (shape: `upload-cases.example.json`) |
 | `verify-csv-import.mjs` | Regression suite for CSV import and export — 48 checks, runs in a demo account, no session needed |
 | `checks/bank-statements.mjs` | Uploads made-up GCash, BPI and UnionBank PDFs in demo accounts, no session needed. `checks/samples/bank-statements.mjs <folder>` writes the PDFs to look at |
+| `checks/card-bill.mjs` | Imports made-up Maya card and wallet PDFs, and CSVs, and answers the question about a card bill counted twice. `checks/samples/maya-statements.mjs <folder>` writes the PDFs to look at |
 | `migrate-to-spending-model.mjs` | One-off: `debit`→`wallet`, positive amounts, backfills `fingerprint` |
 | `rebuild-fingerprints.mjs` | Recomputes every fingerprint — run after changing `buildFingerprint()` |
 | `fix-duplicate-accounts.mjs` | Removes leftover duplicate login records and adds the unique index that blocks new ones — run once per database (`--db <name>`) |
@@ -175,6 +176,12 @@ It is **not** a direction flag. The previous model stored `credit_card \| debit 
 
 **Bill payments and refunds are not imported.** `classifyRow()` in [src/services/pdf.service.ts](src/services/pdf.service.ts) drops them and returns them in `skipped` for the upload modal to show. Paying a card moves money between the user's own accounts: the purchase rows already recorded the spending, so importing the payment counts the same pesos twice — once at the swipe, again at settlement, usually in a different month. Any negative row on a card statement is treated the same way, whatever it calls itself.
 
+**The other side of a card payment is asked about, never skipped.** A wallet or bank statement lists the same payment as an ordinary bill, so it is saved as spending. `findCardBills()` in [src/services/card-payment.service.ts](src/services/card-payment.service.ts) runs after every save through `POST /api/transactions` and looks for a wallet or bank row with the same amount, on the day of a card payment or up to 3 days before. `CardBillQuestion` then asks in the upload window. `scripts/checks/card-bill.mjs` covers this.
+- **The app must not remove such a row by itself**: another bill can have the same amount, and without the card purchases that row is the only record of the spending.
+- **Card payments are in their own collection, `cardpayments`**, at most 500 for one account, and only for this comparison. They are not transactions: never add them to a list, a total, the export or the AI prompt. Anything that deletes an account's transactions must delete these too.
+- A comparison that fails gives `card_bills: null` and not an error, because the import is already saved. Only a deleted account answers 401.
+- Answers are not stored, so importing either statement again asks again.
+
 **Duplicate imports are blocked by `fingerprint`** — `sha256(date|amount|source|occurrence)` (see `buildFingerprint()` — the description is deliberately left out, so an edited description still matches), under a unique index on `{ user_id, fingerprint }`. Re-uploading a statement regenerates identical fingerprints and the rows are rejected; `insertMany({ ordered: false })` lets the non-duplicate rows through, and the count comes back as `duplicates`. The occurrence counter keeps genuinely repeated same-day charges distinct. **`fingerprint` is required and feeds a unique index**, so any row written outside `transaction.service.ts` must build one — legacy rows without it read as `null` and collide.
 
 Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
@@ -187,7 +194,7 @@ Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
 
 **An account can hold 20,000 transactions, a demo account 1,000.** `transactionLimitFor()` sits beside the PDF limit, and both save functions in [src/services/transaction.service.ts](src/services/transaction.service.ts) require its result, so any new way to add rows must pass it. A save that does not fit is refused whole with a 409; rows the account already has take no room. `insertWithinLimit()` counts before writing **and again after**, then deletes its own rows if parallel saves went over together. Do not drop the second count to save a query: without it, saves sent at the same time all pass the first.
 
-**A demo account can end while a save is running, and rows without a user are never cleaned up**, because the cleanup finds them through the demo user. Three things together prevent that, so keep all three: `transactionLimitFor()` refuses a user that is gone instead of treating it as a real account, `insertWithinLimit()` checks after writing that the user still exists and otherwise takes its rows back (401), and `purgeDemoUser()` deletes the transactions once more after the user. Nothing else may delete a demo user, which is why `disableDeleteAnonymousUser` is set in [src/lib/auth.ts](src/lib/auth.ts): the sign-in library's own route would leave the rows behind. `scripts/checks/transaction-limit.mjs` covers this and the limit.
+**A demo account can end while a save is running, and rows without a user are never cleaned up**, because the cleanup finds them through the demo user. Three things together prevent that, so keep all three: `transactionLimitFor()` refuses a user that is gone instead of treating it as a real account, `insertWithinLimit()` checks after writing that the user still exists and otherwise takes its rows back (401), and `purgeDemoUser()` deletes the transactions once more after the user. Card payments follow the same rules. Nothing else may delete a demo user, which is why `disableDeleteAnonymousUser` is set in [src/lib/auth.ts](src/lib/auth.ts): the sign-in library's own route would leave the rows behind. `scripts/checks/transaction-limit.mjs` covers this and the limit.
 
 **A PDF with more than 500 pages, 500,000 characters, or 1,000 on one line, or that takes over 10 seconds to read, is refused with a 422**, never cut short, as that would leave out spending without a word. `extractText()` counts while it reads, and opens the file with `openPdf()` in [layout.ts](src/services/statements/layout.ts): calling pdf-parse directly with a Buffer misreads small files. `openPdf()` also refuses a PDF with a page that cannot be read, naming the page: pdf-parse passes over such a page in silence, and never calls `pagerender` for one it cannot open, so the pages read are counted. `scripts/checks/pdf-limits.mjs` covers this.
 
