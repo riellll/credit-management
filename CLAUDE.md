@@ -110,12 +110,14 @@ The tell is that hitting the endpoint directly in the address bar shows correct 
 | `checks/bank-statements.mjs` | Uploads made-up GCash, BPI and UnionBank PDFs in demo accounts, no session needed. `checks/samples/bank-statements.mjs <folder>` writes the PDFs to look at |
 | `checks/card-bill.mjs` | Imports made-up Maya card and wallet PDFs, and CSVs, and answers the question about a card bill counted twice. `checks/samples/maya-statements.mjs <folder>` writes the PDFs to look at |
 | `migrate-to-spending-model.mjs` | One-off: `debit`→`wallet`, positive amounts, backfills `fingerprint` |
-| `rebuild-fingerprints.mjs` | Recomputes every fingerprint — run after changing `buildFingerprint()` |
+| `rebuild-fingerprints.mjs` | Repairs the duplicate protection of a database (`--db <name>`): wrong fingerprints and missing unique indexes. Deletes nothing, and lists statements that look imported twice. Run it on a database older than the index, and after changing `buildFingerprint()` |
 | `fix-duplicate-accounts.mjs` | Removes leftover duplicate login records and adds the unique index that blocks new ones — run once per database (`--db <name>`) |
 | `cleanup-auth.ts` | Wipes the auth collections so the Google onboarding flow can be retried |
 | `fix-user-indexes.ts` | Drops the stray `id_1` index on the `user` collection |
 
-Both migration scripts and `fix-duplicate-accounts.mjs` take `--apply`; without it they report what they would do and write nothing.
+Both migration scripts and `fix-duplicate-accounts.mjs` take `--apply`; without it they report what they would do and write nothing. `rebuild-fingerprints.mjs` uses `MONGODB_URI` from the environment when it is set, because the user in `.env.local` may not be allowed into another database.
+
+`checks/duplicate-index.mjs` tests that repair on a throwaway database. It needs a server where it may make one: set `CHECK_MONGODB_URI`, for example to a MongoDB on this computer, or that part is skipped.
 
 Google blocks sign-in from automation-controlled browsers, so **never try to drive the OAuth flow from Playwright** — seed a session with `seed-test-session.mjs` instead. PayMongo likewise can't reach `localhost`, so payments need `simulate-paymongo-webhook.mjs` to confirm.
 
@@ -184,7 +186,9 @@ It is **not** a direction flag. The previous model stored `credit_card \| debit 
 
 **Duplicate imports are blocked by `fingerprint`** — `sha256(date|amount|source|occurrence)` (see `buildFingerprint()` — the description is deliberately left out, so an edited description still matches), under a unique index on `{ user_id, fingerprint }`. Re-uploading a statement regenerates identical fingerprints and the rows are rejected; `insertMany({ ordered: false })` lets the non-duplicate rows through, and the count comes back as `duplicates`. The occurrence counter keeps genuinely repeated same-day charges distinct. **`fingerprint` is required and feeds a unique index**, so any row written outside `transaction.service.ts` must build one — legacy rows without it read as `null` and collide.
 
-Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`.
+**That index can be missing without any error.** Mongoose builds it when the app starts, but MongoDB refuses while stored rows break it, and every import is then saved again. `GET /api/health` answers 503 when a unique index the app depends on is missing, and never says which one, as it is open to anyone; the server log does. The list is [src/lib/unique-indexes.mjs](src/lib/unique-indexes.mjs): add a new unique index there too. `rebuild-fingerprints.mjs --apply` builds what is missing.
+
+Migrating existing data: `node scripts/migrate-to-spending-model.mjs --apply`, then `node scripts/rebuild-fingerprints.mjs --apply`.
 
 ### PDF Parsing
 
