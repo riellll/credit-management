@@ -79,7 +79,7 @@ async function uploadOn({ context }, theme = "light") {
   if (page.viewportSize().width < 1024) await page.getByRole("button", { name: "Open menu" }).click();
   await page.getByRole("button", { name: /upload pdf \/ csv/i }).click();
   const modal = page.locator("div.fixed.inset-0.z-50");
-  const question = modal.getByRole("region", { name: /pay your credit card bill\?$/ });
+  const question = modal.getByRole("region", { name: /pay your credit card bill\?$|^Card bill checked$/ });
 
   /** Imports a PDF, or a CSV given as text, and returns what the window then says at the bottom. */
   async function importFile(file, until = /^\d.* saved/) {
@@ -124,6 +124,7 @@ async function cardFirst() {
 
   await button("Remove from spending").click();
   check("Remove: the window says so", await says("Removed from spending."));
+  same("and no longer asks", (await asked())?.[0], "Card bill checked");
   same("and only that row is gone, also from the dashboard total", [await account.rows(), await total("₱6.0K")], [all(CARD_ROWS, WALLET_ROWS[0]), true]);
 
   same("The wallet again: the row that comes back is asked about", [await importFile(walletPdf()), await asked()], ["1 saved · 1 already imported", QUESTION]);
@@ -150,6 +151,7 @@ async function walletFirst() {
   const failing = (route) => (route.request().method() === "POST" ? route.fulfill({ status: 201, json: { success: true, card_bills: null } }) : route.fallback());
   await page.route("**/api/transactions", failing);
   await importFile(cardPdf(CARD.slice(2)), /^The card payments could not be saved/);
+  check("A card statement with only the payment says why to save it", await says("Save this so Spendwise can spot the same payment on a wallet or bank statement. It will not count as spending."));
   await page.unroute("**/api/transactions", failing);
   await modal.getByRole("button", { name: "Save 1 card payment" }).click();
   await question.waitFor();
@@ -257,7 +259,7 @@ async function refusals() {
   const cases = {
     "not a list": save("none"), "null": save(null), "over 100": save(Array(101).fill(good)),
     "an impossible date": save([good, { ...good, date: "2026-02-30" }]), "no date": save([{ amount: 5 }]),
-    "an amount of zero": save([{ ...good, amount: 0 }]), "an amount as text": save([{ ...good, amount: "5000" }]), "an empty payment": save([null]),
+    "an amount of zero": save([{ ...good, amount: 0 }]), "an amount as text": save([{ ...good, amount: "5000" }]), "an amount that rounds to zero": save([{ ...good, amount: 0.004 }]), "an empty payment": save([null]),
     "from a wallet": save([good], { statement_type: "wallet" }), "without a source": save([good], { statement_type: undefined }),
     "nothing at all": save([], { transactions: [] }),
   };

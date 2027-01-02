@@ -35,7 +35,8 @@ export default function PrivacyPage() {
             <li>
               <strong>Statement data.</strong> When you upload a PDF statement, we extract the text to
               identify transactions (dates, descriptions, and amounts) and store the resulting
-              transaction records associated with your account.
+              transaction records associated with your account. From a credit card statement we also store
+              the date and amount of each payment made to the card.
             </li>
             <li>
               <strong>Onboarding details.</strong> Information you provide during onboarding, such as

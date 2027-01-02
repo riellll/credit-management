@@ -95,8 +95,9 @@ export default function UploadGuide() {
       ))}
 
       <p style={{ fontSize: "11px", color: "var(--text-tertiary)" }}>
-        Every row can be edited, added or removed before saving. Card bill payments, refunds and money
-        received are left out on purpose — Spendwise tracks spending only.
+        Every row can be edited, added or removed before saving. Refunds, money received and the payments
+        on a card statement are left out on purpose — Spendwise tracks spending only. If a bill paid from
+        your wallet or bank matches a payment on a card statement, you are asked about it after saving.
       </p>
     </div>
   );

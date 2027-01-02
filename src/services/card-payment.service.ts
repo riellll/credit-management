@@ -9,7 +9,10 @@ import { accountGone, AccountGoneError, withOccurrence } from '@/services/transa
 
 /** Most card payments kept for one account. Its oldest go first. */
 const MAX_STORED = 500;
-/** Most rows asked about after one save. Importing the file again asks about the rest. */
+/**
+ * Most rows asked about after one save, newest first. Importing the file again
+ * reaches the rest only once some of these have been removed.
+ */
 const MAX_ROWS_ASKED = 100;
 /** A bill paid on a Friday can reach the card on the Monday. */
 const MAX_DAYS_BEFORE = 3;
@@ -114,6 +117,8 @@ async function storeCardPayments({ userId, statementId, fingerprints, cardPaymen
     { $limit: 1 },
   ]);
 
+  // Some can be written before it fails, so the account is still checked below.
+  let failure: unknown;
   await CardPayment.bulkWrite(
     withOccurrence(cardPayments, ({ date, amount }) => `${date}|${centavos(amount)}`).map(({ row, occurrence }) => ({
       updateOne: {
@@ -125,7 +130,7 @@ async function storeCardPayments({ userId, statementId, fingerprints, cardPaymen
       },
     })),
     { ordered: false }
-  );
+  ).catch((error) => { failure = error; });
 
   // Checked after writing, like the rows in insertWithinLimit(): payments of an
   // account that is gone would never be cleaned up.
@@ -133,6 +138,7 @@ async function storeCardPayments({ userId, statementId, fingerprints, cardPaymen
     await CardPayment.deleteMany({ user_id: userId });
     throw accountGone();
   }
+  if (failure) throw failure;
 
   // Also after writing, so that the last of several saves sent together sees
   // the payments of all of them.

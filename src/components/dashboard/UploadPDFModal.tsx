@@ -663,6 +663,11 @@ export default function UploadPDFModal({ onClose, onSaved }: Props) {
                   {row.balanceMismatch && <strong style={{ fontWeight: 600 }}> · Does not match the printed balance</strong>}
                 </p>
               ))}
+              {state !== "saved" && rows.length === 0 && cardPayments.length > 0 && (
+                <p style={{ fontSize: "12px", color: "var(--text-medium)", marginTop: "6px" }}>
+                  Save this so Spendwise can spot the same payment on a wallet or bank statement. It will not count as spending.
+                </p>
+              )}
             </div>
           )}
 

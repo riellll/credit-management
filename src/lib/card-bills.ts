@@ -17,9 +17,10 @@ export type CardBill = CardPaymentInput & {
   rows: CardBillRow[];
 };
 
-/** The rules for the date and amount of a transaction, as both come from the same file. */
+/** The rules for the date and amount of a transaction, and at least one centavo, as it is stored rounded. */
 export function isCardPayment(value: unknown): value is CardPaymentInput {
-  return rowProblems({ ...(value as object), title: "Payment" }).length === 0;
+  const payment = { ...(value as CardPaymentInput), title: "Payment" };
+  return rowProblems(payment).length === 0 && Math.round(payment.amount * 100) > 0;
 }
 
 /**
