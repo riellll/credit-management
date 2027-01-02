@@ -20,11 +20,11 @@ const WIDTHS = "278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 
   .split(" ").map(Number);
 const width = (text, size) => ([...text].reduce((sum, c) => sum + WIDTHS[c.charCodeAt(0) - 32], 0) * size) / 1000;
 const plain = (amount) => (typeof amount === "string" ? amount : (Math.abs(amount) / 100).toFixed(2));
-const commas = (centavos) => plain(centavos).replace(/\B(?=(\d{3})+\.)/g, ",");
-const NOTE = "MADE-UP SAMPLE FOR TESTING. NOT A REAL STATEMENT.";
+export const commas = (centavos) => plain(centavos).replace(/\B(?=(\d{3})+\.)/g, ",");
+export const NOTE = "MADE-UP SAMPLE FOR TESTING. NOT A REAL STATEMENT.";
 
 /** A page. Each fragment becomes its own text item: a 'line', a 'word' or a 'char'. */
-function page(w, h, split) {
+export function page(w, h, split) {
   const ops = [];
   const put = (x, y, text, size) =>
     ops.push(`BT /F1 ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td (${text.replace(/([\\()])/g, "\\$1")}) Tj ET`);
@@ -38,7 +38,7 @@ function page(w, h, split) {
   return { w, h, ops, text, right: (x, y, value, size) => text(x - width(value, size), y, value, size) };
 }
 
-function pdf(pages) {
+export function pdf(pages) {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] >>`,
