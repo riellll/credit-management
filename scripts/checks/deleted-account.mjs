@@ -122,7 +122,10 @@ const outcomes = (functions, id) =>
 
 /** A message whose session was checked before the account ended, and whose body came after. */
 async function messageAfterTheEnd() {
-  const { id, cookie, end } = await demoAccount();
+  const { id, cookie, end, get } = await demoAccount();
+  // The first request to a route also compiles it. Done before the wait below, so
+  // that those 3 seconds only have to cover the session check.
+  await get("/api/chat");
   const finish = heldBack("/api/chat", { method: "POST", cookie, data: { messages: [{ role: "user", content: "Hi" }] } });
   await new Promise((resolve) => setTimeout(resolve, 3000));
   const ended = await end();
