@@ -51,7 +51,8 @@ async function demoAccount(keep = true) {
   const send = async (url, data) => {
     // The app closes idle connections, sometimes just as one is used again. Only that is retried.
     const response = await request.post(url, { data, timeout: 60_000, maxRetries: 2 });
-    return [response.status(), await response.json()];
+    // A closed address of the sign-in library answers with plain text.
+    return [response.status(), await response.json().catch(() => response.text())];
   };
   const statements = async () => (await (await request.get(URL_API)).json()).transactions ?? [];
   /** Every stored row, in an order that does not depend on the answer's. */
@@ -230,7 +231,7 @@ async function endedDuringSave() {
     await save(newRows(5));
     const before = await stored();
     const [status] = await send(`${BASE}/api/auth/delete-anonymous-user`, {});
-    same("The sign-in library does not delete a demo account", status, 400);
+    same("The sign-in library does not delete a demo account", status, 404);
     same("and the account still has its rows", [before.length > 5, await stored()], [true, before]);
     same("and can still save", counts(await save(newRows(1))), [201, 1, 0]);
     ended.push(await end());
