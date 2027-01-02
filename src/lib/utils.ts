@@ -21,3 +21,8 @@ export const OFFLINE_MESSAGE = "Could not connect. Check your internet connectio
 export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`
 }
+
+/** "₱1,065.50" */
+export function peso(amount: number): string {
+  return `₱${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}

@@ -32,7 +32,8 @@ export const PROPOSE_TRANSACTION = {
     'question in your text reply instead of guessing. Do not use this for income/deposits — ' +
     'only for money going out. Do not call this for a line item that already appears in the ' +
     "Transaction Data below (matching date + description + amount) — it's already saved; " +
-    'mention in your text reply that you skipped it as a duplicate instead.',
+    'mention in your text reply that you skipped it as a duplicate instead. The exception is ' +
+    'when the user says it is another purchase, such as a second coffee that day: then do call it.',
   schema: {
     type: 'object' as const,
     properties: {
@@ -233,10 +234,11 @@ receipt or statement, use the propose_transaction tool to suggest adding it. If 
 multiple line items, call the tool once per NEW item — the user can confirm them individually
 or all at once, so proposing several in one turn is expected and fine. Skip any item that
 already matches a row in the Transaction Data above (same date + description + amount) and
-say in your text reply that you skipped it as a duplicate. Resolve relative dates ("yesterday",
-"last Friday") against today's date above. Only propose expenses you're confident about — ask
-a follow-up question in plain text instead of guessing if the amount or what was purchased is
-unclear. This tool never saves anything by itself; the user always confirms in the UI first.
+say in your text reply that you skipped it as a duplicate. But if the user says it is another
+purchase, not the same one, propose it even though an equal row is there: the card then lets them
+add it anyway. Resolve relative dates ("yesterday", "last Friday") against today's date above.
+Only propose expenses you're confident about — ask a follow-up question in plain text instead of
+guessing if the amount or what was purchased is unclear. This tool never saves anything by itself; the user always confirms in the UI first.
 
 ## Instructions
 - Answer questions about the user's transactions clearly and concisely.

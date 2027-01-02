@@ -108,7 +108,7 @@ async function oneAtATime() {
   same("and by hand", oneByHand, refused(LIMIT));
   same("500 rows it already has are accepted as duplicates", counts(again), [201, 0, 500]);
   same("The same 500 and a new one are refused", againAndOne, refused(LIMIT));
-  same("By hand, a row it already has is a duplicate too", [status, body.results], [201, [{ status: "duplicate" }]]);
+  same("By hand, a row it already has is a duplicate too", [status, body.results], [201, [{ status: "duplicate", existing: 1 }]]);
   same("The stored rows are unchanged by all of these", await account.stored(), atLimit);
 
   const statement = (await account.statements()).find((s) => s.data.length === first.length);

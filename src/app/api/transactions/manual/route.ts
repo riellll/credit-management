@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireSession } from '@/lib/authz';
-import { createManualTransactions, SaveRefusedError, type ManualTxInput } from '@/services/transaction.service';
+import { createManualCopy, createManualTransactions, SaveRefusedError, type ManualTxInput } from '@/services/transaction.service';
 import { transactionLimitFor } from '@/services/usage.service';
 import { rowProblems } from '@/lib/import-rows';
 
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { transactions } = body;
+    const { transactions, existing } = body;
 
     if (!Array.isArray(transactions) || transactions.length === 0) {
       return NextResponse.json({ error: 'Provide at least one transaction' }, { status: 400 });
@@ -40,6 +40,15 @@ export async function POST(request: NextRequest) {
         { error: `Add at most ${MAX_MANUAL_ROWS} transactions at a time` },
         { status: 400 }
       );
+    }
+
+    // Sent to add a row although the user has equal ones: how many they were
+    // told about. Each such row is a choice of its own, so it comes alone.
+    if (existing !== undefined && (!Number.isSafeInteger(existing) || existing < 1)) {
+      return NextResponse.json({ error: 'existing must be a whole number from 1 up' }, { status: 400 });
+    }
+    if (existing !== undefined && transactions.length > 1) {
+      return NextResponse.json({ error: 'Send one transaction at a time with existing' }, { status: 400 });
     }
 
     const rows: ManualTxInput[] = [];
@@ -65,13 +74,17 @@ export async function POST(request: NextRequest) {
     }
 
     const userId = authz.session.user.id;
-    const { groups, rowStatuses } = await createManualTransactions(rows, userId, await transactionLimitFor(userId));
+    const limit = await transactionLimitFor(userId);
+    const { groups, results } =
+      existing === undefined
+        ? await createManualTransactions(rows, userId, limit)
+        : await createManualCopy(rows[0], userId, limit, existing);
 
     // One result per row, in the order sent. A row the user already has is not
     // an error, but the caller must not say it was added.
     return NextResponse.json(
-      { success: true, results: rowStatuses.map((status) => ({ status })), groups },
-      { status: 201 }
+      { success: true, results, groups },
+      { status: 201, headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } }
     );
   } catch (error) {
     if (error instanceof SaveRefusedError) {

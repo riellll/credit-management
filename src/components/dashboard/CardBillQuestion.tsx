@@ -5,12 +5,10 @@ import { CircleCheck, CircleHelp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { assignPayments, type CardBill, type CardBillRow } from "@/lib/card-bills";
 import { statementTypeLabel } from "@/lib/transactions";
-import { OFFLINE_MESSAGE } from "@/lib/utils";
+import { OFFLINE_MESSAGE, peso } from "@/lib/utils";
 
 const DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const day = (date: string) => DAY.format(new Date(`${date}T00:00:00Z`));
-const peso = (amount: number) =>
-  `₱${amount.toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Deletes one row. Throws an error with a message for the user. */
 async function removeRow(id: string) {
