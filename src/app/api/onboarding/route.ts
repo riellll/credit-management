@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth";
-import { headers } from "next/headers";
+import { requireSession } from "@/lib/authz";
 import connectDB from "@/lib/mongodb";
 import BetterAuthUser from "@/models/BetterAuthUser";
 
@@ -14,13 +13,9 @@ function optionalText(value: unknown): string | null {
 
 export async function POST(request: NextRequest) {
   try {
-    // Get session from Better Auth
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const authz = await requireSession();
+    if (!authz.ok) {
+      return NextResponse.json({ error: authz.message }, { status: authz.status });
     }
 
     // Parse request body
@@ -59,7 +54,7 @@ export async function POST(request: NextRequest) {
 
     // Update user in Better Auth's user collection with all onboarding data
     await BetterAuthUser.findByIdAndUpdate(
-      session.user.id,
+      authz.session.user.id,
       {
         $set: {
           name: displayName,

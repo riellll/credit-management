@@ -70,7 +70,9 @@ The middleware only checks that a session cookie *exists*, and does not run on `
 - `requireSession()` — for routes that act only on the caller's own data; scope all queries by `session.user.id`.
 - `requireAdmin()` — for routes that touch other users' data (e.g. `/api/user/list`, `/api/user/delete/[userId]`). Admins are defined by the `ADMIN_EMAILS` env var.
 
-Both return `{ ok: false, status, message }` on failure — return that as the HTTP response. **Never** trust a `userId` from the URL/body without an ownership or admin check, and never use `GET` for destructive actions.
+Only `authz.ts` calls `auth.api.getSession()`. A page or other server code that just needs to know who is signed in uses `getSession()` from the same file, which returns the session or `null`. The library throws `UNAUTHORIZED` when a session is deleted while it is being renewed, and `getSession()` turns only that error into `null`. Every other error must pass through, or a database failure would look like being signed out. `scripts/checks/session-ends.mjs` covers both.
+
+Both helpers return `{ ok: false, status, message }` on failure — return that as the HTTP response. **Never** trust a `userId` from the URL/body without an ownership or admin check, and never use `GET` for destructive actions.
 
 ### Deleting a User
 

@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'crypto';
+import { isAPIError } from 'better-auth/api';
 import { headers } from 'next/headers';
 import { auth } from '@/lib/auth';
 
@@ -32,11 +33,27 @@ export function hasBearerSecret(authorization: string | null, secret: string): b
   return expected.length === provided.length && timingSafeEqual(expected, provided);
 }
 
+/**
+ * Who is signed in, or null. Everything on the server asks here, never
+ * `auth.api.getSession()` itself: when a session is deleted while the library is
+ * renewing it (signed out in another tab), the library throws UNAUTHORIZED
+ * instead of answering null. Any other error, such as a database failure, is
+ * thrown, so that it never looks like being signed out.
+ */
+export async function getSession(): Promise<Session | null> {
+  try {
+    return await auth.api.getSession({ headers: await headers() });
+  } catch (error) {
+    if (isAPIError(error) && error.status === 'UNAUTHORIZED') return null;
+    throw error;
+  }
+}
+
 /** Requires a valid session. Returns the session or a 401 result. */
 export async function requireSession(): Promise<AuthzResult> {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getSession();
   if (!session) {
-    return { ok: false, status: 401, message: 'Unauthorized' };
+    return { ok: false, status: 401, message: 'Your session has ended. Please sign in again.' };
   }
   return { ok: true, session };
 }
